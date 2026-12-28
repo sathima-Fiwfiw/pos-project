@@ -3,8 +3,8 @@ import { useState } from "react";
 import { ScrollView, View, TextInput, useWindowDimensions } from "react-native";
 import { X } from "lucide-react-native";
 import { Line, money } from "./model";
-import { categoryOf, catalog, customize, extras } from "./catalog";
-import Food from "./Food";
+import { basePrice, customize, extras } from "./catalog";
+import ProductImage from "./ProductImage";
 import { Btn, Qty, T, regular, spread, useTheme, orange } from "./ui";
 
 const groups = [
@@ -31,7 +31,7 @@ export default function Customize({
   const { width, height } = useWindowDimensions();
   const hasOptions = line.options.length > 0;
   const split = width > height && width >= 860 && hasOptions;
-  const base = catalog[line.productId].price;
+  const base = basePrice(line);
   const formula = [
     money(base),
     ...line.options
@@ -116,7 +116,7 @@ export default function Customize({
               alignItems: "center",
             }}
           >
-            <Food id={line.productId} size={split ? 168 : 124} />
+            <ProductImage id={line.productId} size={split ? 168 : 124} />
           </View>
           <T b size={20}>
             {line.name}
@@ -176,84 +176,78 @@ export default function Customize({
               gap: 8,
             }}
           >
-            {groups.map(([title, ...choices], i) =>
-              i === 0 && categoryOf(line.productId) === 2 ? null : (
-                <View key={title} style={{ gap: 4 }}>
-                  <View
-                    style={{
-                      flexDirection: "row",
-                      alignItems: "center",
-                      gap: 10,
-                    }}
-                  >
-                    <T b size={14}>
-                      {i + 1}. {title}
+            {groups.map(([title, ...choices], i) => (
+              <View key={title} style={{ gap: 4 }}>
+                <View
+                  style={{
+                    flexDirection: "row",
+                    alignItems: "center",
+                    gap: 10,
+                  }}
+                >
+                  <T b size={14}>
+                    {i + 1}. {title}
+                  </T>
+                  {i < 2 && (
+                    <View
+                      style={{
+                        paddingHorizontal: 6,
+                        borderRadius: 5,
+                        backgroundColor: colors.dangerSoft,
+                      }}
+                    >
+                      <T size={12} color={colors.danger}>
+                        จำเป็น
+                      </T>
+                    </View>
+                  )}
+                  {i === 4 && (
+                    <T size={12} color={c.muted}>
+                      เลือกได้หลายอย่าง
                     </T>
-                    {i < 2 && (
-                      <View
+                  )}
+                </View>
+                <View
+                  style={{ flexDirection: "row", flexWrap: "wrap", gap: 8 }}
+                >
+                  {choices.map((key) => {
+                    const selected =
+                      key === "ปกติ" ? regularVeg : line.options.includes(key);
+                    const paid = !!extras[key];
+                    const suffix = paid
+                      ? " (+" + money(extras[key]) + ")"
+                      : key === "ธรรมดา"
+                        ? " (" + money(base) + ")"
+                        : "";
+                    return (
+                      <Btn
+                        key={key}
+                        active={selected && !paid}
+                        on={() => toggle(i, key)}
                         style={{
-                          paddingHorizontal: 6,
-                          borderRadius: 5,
-                          backgroundColor: colors.dangerSoft,
+                          borderRadius: 10,
+                          minHeight: 44,
+                          paddingHorizontal: 12,
+                          ...(selected && paid
+                            ? { backgroundColor: c.tint, borderColor: orange }
+                            : {}),
                         }}
                       >
-                        <T size={12} color={colors.danger}>
-                          จำเป็น
-                        </T>
-                      </View>
-                    )}
-                    {i === 4 && (
-                      <T size={12} color={c.muted}>
-                        เลือกได้หลายอย่าง
-                      </T>
-                    )}
-                  </View>
-                  <View
-                    style={{ flexDirection: "row", flexWrap: "wrap", gap: 8 }}
-                  >
-                    {choices.map((key) => {
-                      const selected =
-                        key === "ปกติ" ? regularVeg : line.options.includes(key);
-                      const paid = !!extras[key];
-                      const suffix = paid
-                        ? " (+" + money(extras[key]) + ")"
-                        : key === "ธรรมดา"
-                          ? " (" + money(base) + ")"
-                          : "";
-                      return (
-                        <Btn
-                          key={key}
-                          active={selected && !paid}
-                          on={() => toggle(i, key)}
-                          style={{
-                            borderRadius: 10,
-                            minHeight: 44,
-                            paddingHorizontal: 12,
-                            ...(selected && paid
-                              ? { backgroundColor: c.tint, borderColor: orange }
-                              : {}),
-                          }}
+                        <T
+                          b={selected}
+                          size={13}
+                          color={
+                            selected ? (paid ? orange : colors.surface) : c.ink
+                          }
                         >
-                          <T
-                            b={selected}
-                            size={13}
-                            color={
-                              selected
-                                ? paid
-                                  ? orange
-                                  : colors.surface
-                                : c.ink
-                            }
-                          >
-                            {key + suffix}
-                          </T>
-                        </Btn>
-                      );
-                    })}
-                  </View>
+                          {key + suffix}
+                        </T>
+                      </Btn>
+                    );
+                  })}
                 </View>
-              ),
-            )}
+              </View>
+            ))}
           </View>
         )}
       </ScrollView>

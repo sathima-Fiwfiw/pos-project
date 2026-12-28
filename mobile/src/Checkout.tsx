@@ -13,7 +13,7 @@ import {
   ReceiptText,
 } from "lucide-react-native";
 import { Btn, T, spread, row, box, useTheme, orange } from "./ui";
-import Food from "./Food";
+import ProductImage from "./ProductImage";
 import { Order, money, subtotal } from "./model";
 export default function Checkout({
   order,
@@ -175,7 +175,7 @@ export default function Checkout({
                     padding: 4,
                   }}
                 >
-                  <Food id={line.productId} size={vertical ? 40 : 52} />
+                  <ProductImage id={line.productId} size={vertical ? 40 : 52} />
                 </View>
                 <View style={{ flex: 1, gap: 4 }}>
                   <T b size={16}>

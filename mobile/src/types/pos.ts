@@ -1,8 +1,5 @@
-export type RolePermission = 
-  | "pos.order"
-  | "pos.checkout"
-  | "pos.reports"
-  | "pos.void";
+export type RolePermission =
+  "pos.order" | "pos.checkout" | "pos.reports" | "pos.void";
 export type BranchSession = {
   ownerId: string;
   branchId: string;
