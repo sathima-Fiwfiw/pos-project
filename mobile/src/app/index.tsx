@@ -30,6 +30,12 @@ import Menu from "../Menu";
 import type { Choice } from "../SplitBill";
 import Checkout from "../Checkout";
 import Overview from "../Overview";
+import {
+  fetchLiveCatalog,
+  getFallbackCatalog,
+  setProductAvailability,
+  type LiveCatalog,
+} from "../api";
 
 export default function POS() {
   const [session, setSession] = useState<BranchSession | null>(null);
@@ -112,6 +118,22 @@ function Register({ session }: { session: BranchSession | null }) {
   const { width } = useWindowDimensions();
   const compact = width < 1024;
   const [refreshing, refresh] = useState(false);
+  const [liveCatalog, setLiveCatalog] = useState<LiveCatalog>(() =>
+    getFallbackCatalog(),
+  );
+  const [catalogStatus, setCatalogStatus] = useState<
+    "loading" | "live" | "offline"
+  >("loading");
+  async function loadCatalog() {
+    try {
+      const next = await fetchLiveCatalog();
+      setLiveCatalog(next);
+      setSoldOut(next.soldOutIds);
+      setCatalogStatus("live");
+    } catch {
+      setCatalogStatus("offline");
+    }
+  }
   // `ready` lets the save effects write, so it is only set after open bills
   // and the sold-out list have been read, never from the history alone.
   function restore([data, open, sold]: (string | null)[]) {
@@ -128,6 +150,7 @@ function Register({ session }: { session: BranchSession | null }) {
         const data = await AsyncStorage.getItem(key);
         setOrders(data ? JSON.parse(data) : []);
       } else restore(await readStore(key));
+      await loadCatalog();
       tick(new Date());
       setError("");
     } catch {
@@ -139,7 +162,10 @@ function Register({ session }: { session: BranchSession | null }) {
   useEffect(() => {
     const timer = setInterval(() => tick(new Date()), 10000);
     readStore(key)
-      .then(restore)
+      .then((res) => {
+        restore(res);
+        void loadCatalog();
+      })
       .catch(() => setError("อ่านบิลในเครื่องไม่ได้ กรุณาเปิดแอปใหม่"));
     return () => clearInterval(timer);
   }, [key]);
@@ -489,8 +515,25 @@ function Register({ session }: { session: BranchSession | null }) {
               }
               soldOut={soldOut}
               toggleSold={(id) => {
-                if (ready) setSoldOut((list) => toggleSoldOut(list, id));
+                if (!ready) return;
+                const willBeSoldOut = !soldOut.includes(id);
+                setSoldOut((list) => toggleSoldOut(list, id));
+                const target = liveCatalog.items.find(
+                  (item) => item.productId === id,
+                );
+                if (target?.remoteId && catalogStatus === "live") {
+                  void setProductAvailability(
+                    target.remoteId,
+                    !willBeSoldOut,
+                  ).catch(() =>
+                    setError("อัปเดตสถานะของหมดลงฐานข้อมูลไม่สำเร็จ"),
+                  );
+                }
               }}
+              menuItems={liveCatalog.items}
+              menuCategories={liveCatalog.categories}
+              categoryOfId={liveCatalog.categoryOfId}
+              sourceStatus={catalogStatus}
               discount={discount}
               bill={book.bills[table]}
               setDiscount={(n) =>

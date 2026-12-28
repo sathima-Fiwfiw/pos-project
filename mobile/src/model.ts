@@ -6,6 +6,11 @@ export type Line = {
   detail: string;
   options: string[];
   note: string;
+  remoteId?: string;
+  basePrice?: number;
+  imageUrl?: string | null;
+  categoryName?: string;
+  iconId?: number;
 };
 export type Order = {
   id: string;

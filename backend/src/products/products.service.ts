@@ -25,6 +25,8 @@ export interface UpdateProductInput {
 }
 
 const CATEGORY_ICON_THEMES: Record<string, { bg: string; color: string }> = {
+  ก๋วยเตี๋ยว: { bg: '#FFF7ED', color: '#C2410C' },
+  เกาเหลา: { bg: '#FEF3C7', color: '#B45309' },
   เครื่องดื่ม: { bg: '#FEF3C7', color: '#B45309' },
   ชานมไข่มุก: { bg: '#FFEDD5', color: '#C2410C' },
   อาหารจานเดียว: { bg: '#ECFDF5', color: '#047857' },

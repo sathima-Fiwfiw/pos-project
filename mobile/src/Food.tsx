@@ -1,3 +1,4 @@
+import { Image } from "react-native";
 import { colors } from "./theme/tokens";
 import Svg, { Circle, G, Path, Rect } from "react-native-svg";
 
@@ -14,14 +15,38 @@ const soups = [
 export default function Food({
   id: productId,
   size,
+  imageUrl,
+  iconId,
+  fill,
 }: {
   id: number;
   size: number;
+  imageUrl?: string | null;
+  iconId?: number;
+  fill?: boolean;
 }) {
+  if (imageUrl) {
+    return (
+      <Image
+        source={{ uri: imageUrl }}
+        resizeMode="cover"
+        style={
+          fill
+            ? { width: "100%", height: "100%" }
+            : {
+                width: size,
+                height: size,
+                borderRadius: Math.min(10, Math.round(size * 0.16)),
+              }
+        }
+      />
+    );
+  }
+  const resolvedId = iconId ?? productId;
   const id =
-    productId < 10
-      ? productId
-      : ([4, 7, 2, 3, 7, 5, 0, 9][productId - 10] ?? 0);
+    resolvedId < 10
+      ? resolvedId
+      : ([4, 7, 2, 3, 7, 5, 0, 9][resolvedId - 10] ?? 0);
   if (id === 9)
     return (
       <Svg width={size} height={size} viewBox="0 0 100 100">

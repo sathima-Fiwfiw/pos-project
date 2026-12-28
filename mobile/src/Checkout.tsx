@@ -175,7 +175,12 @@ export default function Checkout({
                     padding: 4,
                   }}
                 >
-                  <Food id={line.productId} size={vertical ? 40 : 52} />
+                  <Food
+                    id={line.productId}
+                    iconId={line.iconId}
+                    imageUrl={line.imageUrl}
+                    size={vertical ? 40 : 52}
+                  />
                 </View>
                 <View style={{ flex: 1, gap: 4 }}>
                   <T b size={16}>

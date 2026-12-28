@@ -28,6 +28,7 @@ export const catalog: Line[] = [
 ].map(([name, price, noodle, soup], productId) => ({
   name: String(name),
   price: Number(price),
+  basePrice: Number(price),
   productId,
   qty: 1,
   note: "",
@@ -45,11 +46,13 @@ export const extras: Record<string, number> = {
   ไข่ต้มยางมะตูม: 10,
 };
 export function customize(line: Line, options: string[]): Line {
+  const base = line.basePrice ?? catalog[line.productId]?.price ?? line.price;
   return {
     ...line,
+    basePrice: base,
     options,
     price:
-      catalog[line.productId].price +
+      base +
       options.reduce((sum, key) => sum + (extras[key] ?? 0), 0),
     detail: options.filter(Boolean).join(" · "),
   };

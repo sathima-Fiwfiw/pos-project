@@ -31,7 +31,10 @@ export default function Customize({
   const { width, height } = useWindowDimensions();
   const hasOptions = line.options.length > 0;
   const split = width > height && width >= 860 && hasOptions;
-  const base = catalog[line.productId].price;
+  const base = line.basePrice ?? catalog[line.productId]?.price ?? line.price;
+  const isKaolao = line.categoryName
+    ? line.categoryName === "เกาเหลา"
+    : categoryOf(line.productId) === 2;
   const formula = [
     money(base),
     ...line.options
@@ -114,9 +117,16 @@ export default function Customize({
               justifyContent: "center",
               borderRadius: 16,
               alignItems: "center",
+              overflow: "hidden",
             }}
           >
-            <Food id={line.productId} size={split ? 168 : 124} />
+            <Food
+              id={line.productId}
+              iconId={line.iconId}
+              imageUrl={line.imageUrl}
+              fill={!!line.imageUrl}
+              size={split ? 168 : 124}
+            />
           </View>
           <T b size={20}>
             {line.name}
@@ -177,7 +187,7 @@ export default function Customize({
             }}
           >
             {groups.map(([title, ...choices], i) =>
-              i === 0 && categoryOf(line.productId) === 2 ? null : (
+              i === 0 && isKaolao ? null : (
                 <View key={title} style={{ gap: 4 }}>
                   <View
                     style={{

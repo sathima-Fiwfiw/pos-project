@@ -36,6 +36,10 @@ type Props = {
   bill?: Bill;
   soldOut: number[];
   toggleSold: (productId: number) => void;
+  menuItems?: Line[];
+  menuCategories?: string[];
+  categoryOfId?: Record<number, number>;
+  sourceStatus?: "loading" | "live" | "offline";
 };
 export default function Menu({
   items,
@@ -49,7 +53,15 @@ export default function Menu({
   bill,
   soldOut,
   toggleSold,
+  menuItems,
+  menuCategories,
+  categoryOfId,
+  sourceStatus,
 }: Props) {
+  const activeItems = menuItems ?? catalog;
+  const activeCategories = menuCategories ?? categories;
+  const getCategoryIndex = (productId: number) =>
+    categoryOfId ? categoryOfId[productId] : categoryOf(productId);
   const { width } = useWindowDimensions();
   const portrait = width < 1024;
   const c = useTheme();
@@ -84,15 +96,23 @@ export default function Menu({
     setEditing(null);
     setOpen(true);
   };
-  const products = catalog.filter(
+  const safeCategory = category < activeCategories.length ? category : 0;
+  const products = activeItems.filter(
     (p) =>
-      (!!query.trim() || !category || categoryOf(p.productId) === category) &&
+      (!!query.trim() ||
+        !safeCategory ||
+        getCategoryIndex(p.productId) === safeCategory) &&
       p.name.includes(query.trim()),
   );
   const [searchOpen, showSearch] = useState(false);
   const tall = portrait && width >= 700;
   const count = items.length;
-  const compact = portrait && category === 1 && !query && !all;
+  const compact =
+    portrait &&
+    activeCategories[safeCategory] === "ก๋วยเตี๋ยว" &&
+    products.length > 3 &&
+    !query &&
+    !all;
   const amount = subtotal(items);
   const paid = bill?.paid ?? 0;
   const due = dueOf(bill);
@@ -118,9 +138,43 @@ export default function Menu({
     >
       <View style={spread}>
         <View style={{ flex: 1 }}>
-          <T b size={23}>
-            เมนูอาหาร
-          </T>
+          <View style={{ ...row, flexWrap: "wrap", gap: 8 }}>
+            <T b size={23}>
+              เมนูอาหาร
+            </T>
+            {sourceStatus === "live" && (
+              <View
+                style={{
+                  backgroundColor: colors.successSoft,
+                  borderColor: colors.successBorder,
+                  borderWidth: 1,
+                  borderRadius: 999,
+                  paddingHorizontal: 10,
+                  paddingVertical: 2,
+                }}
+              >
+                <T b size={11} color={colors.successText}>
+                  ● ซิงก์ฐานข้อมูล pos_db
+                </T>
+              </View>
+            )}
+            {sourceStatus === "offline" && (
+              <View
+                style={{
+                  backgroundColor: colors.dangerSoft,
+                  borderColor: colors.dangerBorder,
+                  borderWidth: 1,
+                  borderRadius: 999,
+                  paddingHorizontal: 10,
+                  paddingVertical: 2,
+                }}
+              >
+                <T b size={11} color={colors.danger}>
+                  โหมดออฟไลน์
+                </T>
+              </View>
+            )}
+          </View>
           {tall && !searchOpen && (
             <T size={13} color={c.muted}>
               แตะ + เพื่อเพิ่มเข้าบิล หรือกดยาวเพื่อปรับเส้น / ท็อปปิ้ง
@@ -169,7 +223,7 @@ export default function Menu({
         )}
       </View>
       <View style={{ ...row, flexWrap: "wrap", gap: 8 }}>
-        {categories.map((v, i) => (
+        {activeCategories.map((v, i) => (
           <Btn
             key={v}
             style={{ borderRadius: 24, minHeight: tall ? 48 : 44 }}
@@ -178,26 +232,28 @@ export default function Menu({
               search("");
               expand(false);
             }}
-            active={category === i}
+            active={safeCategory === i}
           >
-            <T b color={category === i ? colors.textOnDark : c.ink}>
+            <T b color={safeCategory === i ? colors.textOnDark : c.ink}>
               {v}
             </T>
             <View
               style={{
                 paddingHorizontal: 7,
                 borderRadius: 12,
-                backgroundColor: category === i ? colors.primaryPressed : c.bg,
+                backgroundColor:
+                  safeCategory === i ? colors.primaryPressed : c.bg,
               }}
             >
               <T
                 b
                 size={13}
-                color={category === i ? colors.textOnDark : c.muted}
+                color={safeCategory === i ? colors.textOnDark : c.muted}
               >
                 {
-                  catalog.filter((p) => !i || categoryOf(p.productId) === i)
-                    .length
+                  activeItems.filter(
+                    (p) => !i || getCategoryIndex(p.productId) === i,
+                  ).length
                 }
               </T>
             </View>
@@ -233,7 +289,7 @@ export default function Menu({
             : "ตั้ง " + p.name + " เป็นของหมด";
           return (
             <Reveal
-              key={category + "-" + p.productId}
+              key={safeCategory + "-" + p.productId}
               order={i}
               style={{
                 width: wide ? "100%" : tileWidth,
@@ -272,10 +328,23 @@ export default function Menu({
                     backgroundColor: colors.thumbBg,
                     alignItems: "center",
                     justifyContent: "center",
+                    overflow: "hidden",
                   }}
                 >
-                  <View style={{ opacity: sold ? 0.3 : 1 }}>
-                    <Food id={p.productId} size={tall ? 112 : 80} />
+                  <View
+                    style={{
+                      opacity: sold ? 0.3 : 1,
+                      width: p.imageUrl ? "100%" : undefined,
+                      height: p.imageUrl ? "100%" : undefined,
+                    }}
+                  >
+                    <Food
+                      id={p.productId}
+                      iconId={p.iconId}
+                      imageUrl={p.imageUrl}
+                      fill={!!p.imageUrl}
+                      size={tall ? 112 : 80}
+                    />
                   </View>
                   {sold && (
                     <View
@@ -322,7 +391,9 @@ export default function Menu({
                   }}
                 >
                   <T size={11} color={c.muted}>
-                    {categories[categoryOf(p.productId)]}
+                    {p.categoryName ??
+                      activeCategories[getCategoryIndex(p.productId)] ??
+                      ""}
                   </T>
                   <View style={{ paddingRight: wide ? 0 : 48 }}>
                     <T b size={tall ? 18 : 14}>
@@ -394,7 +465,10 @@ export default function Menu({
         })}
         {!products.length && <T>ไม่พบเมนู</T>}
       </View>
-      {portrait && category === 1 && !query && (
+      {portrait &&
+        activeCategories[safeCategory] === "ก๋วยเตี๋ยว" &&
+        products.length > 3 &&
+        !query && (
         <Btn plain on={() => expand(!all)}>
           {all
             ? "แสดง 3 เมนูยอดนิยม"
@@ -521,7 +595,12 @@ export default function Menu({
         >
           <View style={spread}>
             <View style={{ backgroundColor: colors.thumbBg, borderRadius: 10 }}>
-              <Food id={line.productId} size={tall ? 68 : 52} />
+              <Food
+                id={line.productId}
+                iconId={line.iconId}
+                imageUrl={line.imageUrl}
+                size={tall ? 68 : 52}
+              />
             </View>
             <View style={{ flex: 1 }}>
               <T b>{line.name}</T>
