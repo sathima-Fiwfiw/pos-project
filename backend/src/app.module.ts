@@ -1,22 +1,49 @@
 import { Module } from '@nestjs/common';
 import { createObserveModule } from '@nestjs/observe';
+import { AccountController } from './account/account.controller.js';
+import { AccountService } from './account/account.service.js';
 import { AppController } from './app.controller.js';
 import { AppService } from './app.service.js';
+import { CategoriesController } from './categories/categories.controller.js';
+import { CategoriesService } from './categories/categories.service.js';
+import { IngredientsController } from './ingredients/ingredients.controller.js';
+import { IngredientsService } from './ingredients/ingredients.service.js';
+import { PrismaModule } from './prisma/prisma.module.js';
+import { ProductsController } from './products/products.controller.js';
+import { ProductsService } from './products/products.service.js';
+import { RecipesController } from './recipes/recipes.controller.js';
+import { RecipesService } from './recipes/recipes.service.js';
+import { UploadsController } from './uploads/uploads.controller.js';
+import { UploadsService } from './uploads/uploads.service.js';
 
 export const { ObserveModule, ObserveInstrument } = createObserveModule();
 
 @Module({
   imports: [
-    // Distributed tracing, auto-correlated logs, request/job metrics, error
-    // telemetry, alarms, and more — out of the box. Sign up at https://observe.nestjs.com,
-    // then run `npx @nestjs/observe link` to write your key pair into .env.
+    PrismaModule,
     ObserveModule.forRoot({
       appKey: process.env.OBSERVE_APP_KEY ?? 'YOUR_APP_KEY',
       appSecret: process.env.OBSERVE_APP_SECRET ?? 'YOUR_APP_SECRET',
       serviceId: 'backend',
     }),
   ],
-  controllers: [AppController],
-  providers: [AppService],
+  controllers: [
+    AppController,
+    CategoriesController,
+    ProductsController,
+    IngredientsController,
+    RecipesController,
+    AccountController,
+    UploadsController,
+  ],
+  providers: [
+    AppService,
+    CategoriesService,
+    ProductsService,
+    IngredientsService,
+    RecipesService,
+    AccountService,
+    UploadsService,
+  ],
 })
 export class AppModule {}

@@ -1,15 +1,111 @@
-// This is your Prisma schema file,
-// learn more about it in the docs: https://pris.ly/d/prisma-schema
-
-// Looking for ways to speed up your queries, or scale easily with your serverless or edge functions?
-// Try Prisma Accelerate: https://pris.ly/cli/accelerate-init
-
 generator client {
-  provider = "prisma-client"
-  output   = "../generated/prisma"
+  provider = "prisma-client-js"
 }
 
 datasource db {
   provider = "postgresql"
   url      = env("DATABASE_URL")
+}
+
+model Category {
+  id           String    @id @default(cuid())
+  name         String    @unique
+  displayOrder Int       @default(1)
+  badgeColor   String    @default("#EA580C")
+  showOnTablet Boolean   @default(true)
+  isActive     Boolean   @default(true)
+  products     Product[]
+  createdAt    DateTime  @default(now())
+  updatedAt    DateTime  @updatedAt
+
+  @@map("categories")
+}
+
+model Product {
+  id          String       @id @default(cuid())
+  sku         String       @unique
+  name        String
+  price       Float
+  isAvailable Boolean      @default(true)
+  stockMode   String       @default("ตัดสต็อกตามสูตร")
+  unitLabel   String       @default("แก้ว")
+  iconBg      String       @default("#FFF7ED")
+  iconColor   String       @default("#C2410C")
+  imageUrl    String?      @db.Text
+  categoryId  String?
+  category    Category?    @relation(fields: [categoryId], references: [id], onDelete: SetNull)
+  recipeItems RecipeItem[]
+  createdAt   DateTime     @default(now())
+  updatedAt   DateTime     @updatedAt
+
+  @@map("products")
+}
+
+model Ingredient {
+  id          String       @id @default(cuid())
+  name        String       @unique
+  unit        String       @default("g")
+  unitCost    Float        @default(0)
+  stockQty    Float        @default(0)
+  isActive    Boolean      @default(true)
+  recipeItems RecipeItem[]
+  createdAt   DateTime     @default(now())
+  updatedAt   DateTime     @updatedAt
+
+  @@map("ingredients")
+}
+
+model RecipeItem {
+  id           String     @id @default(cuid())
+  productId    String
+  ingredientId String
+  quantity     Float
+  product      Product    @relation(fields: [productId], references: [id], onDelete: Cascade)
+  ingredient   Ingredient @relation(fields: [ingredientId], references: [id], onDelete: Cascade)
+
+  @@unique([productId, ingredientId])
+  @@map("recipe_items")
+}
+
+model Branch {
+  id           String   @id @default(cuid())
+  code         String   @unique
+  name         String
+  terminalInfo String
+  status       String   @default("active")
+  users        User[]
+  createdAt    DateTime @default(now())
+  updatedAt    DateTime @updatedAt
+
+  @@map("branches")
+}
+
+model Role {
+  id         String @id @default(cuid())
+  code       String @unique
+  name       String
+  label      String
+  badgeBg    String
+  badgeColor String
+  users      User[]
+
+  @@map("roles")
+}
+
+model User {
+  id          String   @id @default(cuid())
+  name        String   @unique
+  initials    String
+  meta        String
+  avatarBg    String
+  avatarColor String
+  isActive    Boolean  @default(true)
+  branchId    String?
+  branch      Branch?  @relation(fields: [branchId], references: [id], onDelete: SetNull)
+  roleId      String
+  role        Role     @relation(fields: [roleId], references: [id])
+  createdAt   DateTime @default(now())
+  updatedAt   DateTime @updatedAt
+
+  @@map("users")
 }

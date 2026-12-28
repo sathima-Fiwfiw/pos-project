@@ -1,0 +1,317 @@
+import { useMemo, useState } from 'react';
+import { CloseIcon, PlusIcon, SearchIcon } from '../../components/Icons';
+import type { Ingredient, MenuRecipe } from '../../types/recipe';
+
+interface IngredientsTabProps {
+  ingredients: Ingredient[];
+  recipes: MenuRecipe[];
+  onSaveIngredient: (ingredient: Ingredient, isNew: boolean) => void;
+}
+
+const UNIT_OPTIONS = ['g', 'ml', 'ชุด', 'ฟอง', 'ชิ้น', 'kg', 'L'];
+
+export function IngredientsTab({
+  ingredients,
+  recipes,
+  onSaveIngredient,
+}: IngredientsTabProps) {
+  const [searchQuery, setSearchQuery] = useState('');
+  const [drawerOpen, setDrawerOpen] = useState(false);
+  const [mode, setMode] = useState<'edit' | 'create'>('edit');
+  const [selectedId, setSelectedId] = useState<string | null>(
+    ingredients[0]?.id ?? null
+  );
+  const [name, setName] = useState(ingredients[0]?.name ?? '');
+  const [unit, setUnit] = useState(ingredients[0]?.unit ?? 'g');
+  const [unitCost, setUnitCost] = useState(
+    ingredients[0] ? String(ingredients[0].unitCost) : '0.00'
+  );
+  const [stockQty, setStockQty] = useState(
+    ingredients[0] ? String(ingredients[0].stockQty) : '0'
+  );
+  const [error, setError] = useState<string | null>(null);
+
+  const usageCountMap = useMemo(() => {
+    const counts: Record<string, number> = {};
+    for (const r of recipes) {
+      for (const item of r.items) {
+        counts[item.ingredientId] = (counts[item.ingredientId] ?? 0) + 1;
+      }
+    }
+    return counts;
+  }, [recipes]);
+
+  const filtered = useMemo(() => {
+    const q = searchQuery.trim().toLowerCase();
+    if (!q) return ingredients;
+    return ingredients.filter((ing) => ing.name.toLowerCase().includes(q));
+  }, [ingredients, searchQuery]);
+
+  const handleOpenEdit = (ing: Ingredient) => {
+    setMode('edit');
+    setSelectedId(ing.id);
+    setName(ing.name);
+    setUnit(ing.unit);
+    setUnitCost(String(ing.unitCost));
+    setStockQty(String(ing.stockQty));
+    setError(null);
+    setDrawerOpen(true);
+  };
+
+  const handleCreateNew = () => {
+    setMode('create');
+    setSelectedId(null);
+    setName('');
+    setUnit('g');
+    setUnitCost('0.10');
+    setStockQty('1000');
+    setError(null);
+    setDrawerOpen(true);
+  };
+
+  const handleSubmit = (event: React.FormEvent) => {
+    event.preventDefault();
+    const trimmed = name.trim();
+    const parsedCost = Number.parseFloat(unitCost);
+    const parsedStock = Number.parseFloat(stockQty);
+
+    if (!trimmed) {
+      setError('กรุณากรอกชื่อวัตถุดิบ');
+      return;
+    }
+    if (Number.isNaN(parsedCost) || parsedCost < 0) {
+      setError('กรุณากรอกต้นทุนต่อหน่วยให้ถูกต้อง');
+      return;
+    }
+
+    const payload: Ingredient = {
+      id: mode === 'edit' && selectedId ? selectedId : `ing-${Date.now()}`,
+      name: trimmed,
+      unit,
+      unitCost: parsedCost,
+      stockQty: Number.isNaN(parsedStock) ? 0 : parsedStock,
+      isActive: true,
+    };
+
+    onSaveIngredient(payload, mode === 'create');
+    setSelectedId(payload.id);
+    setDrawerOpen(false);
+    setError(null);
+  };
+
+  return (
+    <div className="ingredients-tab">
+      <div className="action-row">
+        <div className="action-row__left">
+          <div className="search-box">
+            <SearchIcon size={16} className="search-box__icon" />
+            <input
+              type="search"
+              className="search-box__input"
+              placeholder="ค้นหาวัตถุดิบ..."
+              aria-label="ค้นหาวัตถุดิบ"
+              value={searchQuery}
+              onChange={(e) => setSearchQuery(e.target.value)}
+            />
+          </div>
+          <span className="action-row__summary">
+            ทั้งหมด {ingredients.length} วัตถุดิบ
+          </span>
+        </div>
+
+        <button type="button" className="btn btn--primary" onClick={handleCreateNew}>
+          <PlusIcon size={16} />
+          <span>เพิ่มวัตถุดิบ</span>
+        </button>
+      </div>
+
+      <section className="card" aria-label="รายการวัตถุดิบทั้งหมด">
+        <div className="categories-table-wrap">
+          <table className="ingredients-master-table">
+            <thead>
+              <tr>
+                <th>ชื่อวัตถุดิบ</th>
+                <th>หน่วย</th>
+                <th className="num-col">ต้นทุน / หน่วย</th>
+                <th className="num-col">คงเหลือ</th>
+                <th className="num-col">ใช้ในสูตร</th>
+                <th className="pcol-actions">จัดการ</th>
+              </tr>
+            </thead>
+            <tbody>
+              {filtered.map((ing) => {
+                const isSelected = drawerOpen && ing.id === selectedId;
+                const usedIn = usageCountMap[ing.id] ?? 0;
+                return (
+                  <tr
+                    key={ing.id}
+                    onClick={() => handleOpenEdit(ing)}
+                    className={`categories-table__row ${
+                      isSelected ? 'categories-table__row--selected' : ''
+                    }`}
+                  >
+                    <td>
+                      <span className="category-name">{ing.name}</span>
+                    </td>
+                    <td>
+                      <span className="unit-pill">{ing.unit}</span>
+                    </td>
+                    <td className="num-col">
+                      <span className="product-count">
+                        ฿{ing.unitCost.toFixed(2)}
+                      </span>
+                    </td>
+                    <td className="num-col">
+                      <span className="product-count">
+                        {ing.stockQty.toLocaleString()} {ing.unit}
+                      </span>
+                    </td>
+                    <td className="num-col">
+                      <span className="pill pill--tablet-show">
+                        {usedIn} เมนู
+                      </span>
+                    </td>
+                    <td
+                      className="pcol-actions"
+                      onClick={(e) => e.stopPropagation()}
+                    >
+                      <button
+                        type="button"
+                        className="action-btn action-btn--edit"
+                        onClick={() => handleOpenEdit(ing)}
+                      >
+                        แก้ไข
+                      </button>
+                    </td>
+                  </tr>
+                );
+              })}
+            </tbody>
+          </table>
+        </div>
+      </section>
+
+      {drawerOpen && (
+        <div
+          className="drawer-backdrop"
+          role="dialog"
+          aria-modal="true"
+          aria-labelledby="ing-drawer-title"
+          onClick={() => setDrawerOpen(false)}
+        >
+          <div className="drawer-panel" onClick={(e) => e.stopPropagation()}>
+            <div className="drawer-panel__header">
+              <div>
+                <h2 id="ing-drawer-title" className="drawer-panel__title">
+                  {mode === 'edit' ? 'แก้ไขข้อมูลวัตถุดิบ' : 'เพิ่มวัตถุดิบใหม่'}
+                </h2>
+                <p className="drawer-panel__subtitle">
+                  ต้นทุนที่เปลี่ยนจะคำนวณสูตรอาหารทุกเมนูใหม่อัตโนมัติ
+                </p>
+              </div>
+              <button
+                type="button"
+                className="drawer-panel__close"
+                aria-label="ปิดหน้าต่าง"
+                onClick={() => setDrawerOpen(false)}
+              >
+                <CloseIcon size={16} />
+              </button>
+            </div>
+
+            <form
+              className="drawer-panel__form"
+              onSubmit={handleSubmit}
+              noValidate
+            >
+              <div className="drawer-panel__body">
+                <div className="form-field">
+                  <label htmlFor="ing-name" className="form-field__label">
+                    ชื่อวัตถุดิบ
+                  </label>
+                  <input
+                    id="ing-name"
+                    type="text"
+                    className="form-field__input"
+                    value={name}
+                    onChange={(e) => setName(e.target.value)}
+                    placeholder="เช่น ชาผงไทยสูตรเข้มข้น"
+                    required
+                  />
+                </div>
+
+                <div className="form-row-2">
+                  <div className="form-field">
+                    <label htmlFor="ing-unit" className="form-field__label">
+                      หน่วยนับ
+                    </label>
+                    <select
+                      id="ing-unit"
+                      className="form-field__input"
+                      value={unit}
+                      onChange={(e) => setUnit(e.target.value)}
+                    >
+                      {UNIT_OPTIONS.map((u) => (
+                        <option key={u} value={u}>
+                          {u}
+                        </option>
+                      ))}
+                    </select>
+                  </div>
+
+                  <div className="form-field">
+                    <label htmlFor="ing-cost" className="form-field__label">
+                      ต้นทุน / หน่วย (บาท)
+                    </label>
+                    <input
+                      id="ing-cost"
+                      type="number"
+                      step="0.01"
+                      min="0"
+                      className="form-field__input"
+                      value={unitCost}
+                      onChange={(e) => setUnitCost(e.target.value)}
+                    />
+                  </div>
+                </div>
+
+                <div className="form-field">
+                  <label htmlFor="ing-stock" className="form-field__label">
+                    จำนวนสต็อกตั้งต้น ({unit})
+                  </label>
+                  <input
+                    id="ing-stock"
+                    type="number"
+                    min="0"
+                    className="form-field__input"
+                    value={stockQty}
+                    onChange={(e) => setStockQty(e.target.value)}
+                  />
+                </div>
+
+                {error && (
+                  <p className="form-card__error" role="alert">
+                    {error}
+                  </p>
+                )}
+              </div>
+
+              <div className="drawer-panel__footer">
+                <button
+                  type="button"
+                  className="btn btn--secondary"
+                  onClick={() => setDrawerOpen(false)}
+                >
+                  ยกเลิก
+                </button>
+                <button type="submit" className="btn btn--primary">
+                  บันทึก
+                </button>
+              </div>
+            </form>
+          </div>
+        </div>
+      )}
+    </div>
+  );
+}

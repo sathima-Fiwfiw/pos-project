@@ -18,6 +18,9 @@ coverage/
 *.tsbuildinfo
 *.local
 
+# Local uploaded images
+backend/uploads/
+
 # Keys, certificates & secrets
 *.pem
 *.key
