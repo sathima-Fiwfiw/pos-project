@@ -1,0 +1,286 @@
+import type { Line, Order, Void } from "./model";
+
+export type Bill = {
+  items: Line[];
+  discount: number;
+  // Set on joined bills: what each table had, so the join can be undone.
+  parts?: Record<string, Bill>;
+  // Money already taken by splitting equally, and how far that split has got.
+  paid?: number;
+  split?: { people: number; done: number };
+  // Ids of the share sales taken from this bill, so one can be voided.
+  shares?: string[];
+};
+// One open bill per key: a table ("3"), joined tables ("1+2"),
+// takeaway, or "" for a bill that has no table yet.
+export type Book = { table: string; bills: Record<string, Bill> };
+
+const unassigned = (key: string) => key === "" || key === "กลับบ้าน";
+const sum = (items: Line[]) =>
+  items.reduce((total, line) => total + line.qty * line.price, 0);
+
+export const dueOf = (bill?: Bill) =>
+  bill ? Math.max(0, sum(bill.items) - bill.discount - (bill.paid ?? 0)) : 0;
+
+// Whole baht, so the first people carry any remainder.
+export const shareOf = (bill: Bill | undefined, left: number) =>
+  Math.ceil(dueOf(bill) / Math.max(1, left));
+
+export const keyFor = (bills: Book["bills"], table: string) =>
+  Object.keys(bills).find((key) => key.split("+").includes(table)) ?? table;
+
+const same = (a: Line, b: Line) =>
+  a.productId === b.productId && a.detail === b.detail && a.note === b.note;
+
+function addLines(into: Line[], lines: Line[]) {
+  const result = [...into];
+  for (const line of lines) {
+    const i = result.findIndex((v) => same(v, line));
+    if (i < 0) result.push(line);
+    else result[i] = { ...result[i], qty: result[i].qty + line.qty };
+  }
+  return result;
+}
+
+export function updateBill(book: Book, change: Partial<Bill>): Book {
+  const next = {
+    ...(book.bills[book.table] ?? { items: [], discount: 0 }),
+    ...change,
+  };
+  const bills = { ...book.bills };
+  if (next.items.length)
+    bills[book.table] = {
+      ...next,
+      discount: Math.min(next.discount, sum(next.items)),
+    };
+  else delete bills[book.table];
+  return { ...book, bills };
+}
+
+export function switchTable(book: Book, to: string): Book {
+  const table = keyFor(book.bills, to);
+  const from = book.bills[book.table];
+  if (!from || table === book.table || !unassigned(book.table))
+    return { ...book, table };
+  const bills = { ...book.bills };
+  const target = bills[table] ?? { items: [], discount: 0 };
+  bills[table] = {
+    ...from,
+    ...target,
+    items: addLines(target.items, from.items),
+    discount: target.discount + from.discount,
+  };
+  const paid = (target.paid ?? 0) + (from.paid ?? 0);
+  if (paid) bills[table].paid = paid;
+  if (target.split && from.split)
+    bills[table].split = {
+      people: target.split.people + from.split.people,
+      done: target.split.done + from.split.done,
+    };
+  const shares = [...(target.shares ?? []), ...(from.shares ?? [])];
+  if (shares.length) bills[table].shares = shares;
+  delete bills[book.table];
+  return { table, bills };
+}
+
+// Moves a table's whole bill, joined or not, onto one free table.
+export function moveTable(book: Book, from: string, to: string): Book {
+  const key = keyFor(book.bills, from);
+  const bill = book.bills[key];
+  if (!bill || unassigned(key) || book.bills[keyFor(book.bills, to)])
+    return book;
+  const bills = { ...book.bills, [to]: { ...bill } };
+  // On one table there is no longer a join to undo.
+  delete bills[to].parts;
+  delete bills[key];
+  return { table: book.table === key ? to : book.table, bills };
+}
+
+// Divides a joined bill back into its tables. Each line returns to the table it
+// came from; anything ordered since the join goes to the first one.
+function separate(key: string, bill: Bill) {
+  const parts = Object.entries(bill.parts ?? {});
+  const first = parts[0]?.[0] ?? key.split("+")[0];
+  const result: Record<string, Bill> = {};
+  const give = (table: string, line: Line, qty: number) => {
+    result[table] ??= { items: [], discount: 0 };
+    result[table].items = addLines(result[table].items, [{ ...line, qty }]);
+  };
+  for (const line of bill.items) {
+    let left = line.qty;
+    for (const [table, part] of parts) {
+      const had = part.items.find((v) => same(v, line));
+      const qty = Math.min(left, had?.qty ?? 0);
+      if (qty) give(table, line, qty);
+      left -= qty;
+    }
+    if (left) give(first, line, left);
+  }
+  let discount = bill.discount;
+  for (const [table, part] of parts) {
+    if (!result[table]) continue;
+    const off = Math.min(discount, part.discount, sum(result[table].items));
+    result[table].discount = off;
+    discount -= off;
+  }
+  const rest = result[first] ?? Object.values(result)[0];
+  if (rest) rest.discount = Math.min(sum(rest.items), rest.discount + discount);
+  return result;
+}
+
+export function mergeTables(book: Book, tables: string[]): Book {
+  const keys = [...new Set(tables.map((t) => keyFor(book.bills, t)))];
+  const table = keys
+    .flatMap((key) => key.split("+"))
+    .sort((a, b) => Number(a) - Number(b))
+    .join("+");
+  // Money already taken belongs to one bill; it cannot be re-divided.
+  if (keys.some((key) => book.bills[key]?.paid)) return book;
+  const bills = { ...book.bills };
+  const parts: Record<string, Bill> = {};
+  for (const key of keys) {
+    const bill = bills[key];
+    if (bill)
+      Object.assign(
+        parts,
+        key.includes("+") ? separate(key, bill) : { [key]: bill },
+      );
+    delete bills[key];
+  }
+  let items: Line[] = [];
+  let discount = 0;
+  // Table numbers are integer keys, so these come out in ascending order.
+  for (const part of Object.values(parts)) {
+    items = addLines(items, part.items);
+    discount += part.discount;
+  }
+  if (items.length) bills[table] = { items, discount, parts };
+  return { table, bills };
+}
+
+export function unmergeTables(book: Book, key: string): Book {
+  const bill = book.bills[key];
+  if (!bill || bill.paid) return book;
+  const bills = { ...book.bills, ...separate(key, bill) };
+  delete bills[key];
+  return {
+    bills,
+    table: book.table === key ? key.split("+")[0] : book.table,
+  };
+}
+
+// Records one person's share; `left` counts the people still to pay,
+// including this one. The bill closes once nothing is owed.
+export function payShare(
+  book: Book,
+  amount: number,
+  left: number,
+  orderId?: string,
+): Book {
+  const bill = book.bills[book.table];
+  if (!bill) return book;
+  const done = bill.split?.done ?? 0;
+  const next = {
+    ...bill,
+    paid: (bill.paid ?? 0) + amount,
+    split: { people: done + left, done: done + 1 },
+  };
+  if (orderId) next.shares = [...(bill.shares ?? []), orderId];
+  const bills = { ...book.bills, [book.table]: next };
+  if (dueOf(next)) return { ...book, bills };
+  delete bills[book.table];
+  return { table: "", bills };
+}
+
+// picks[i] is how many of items[i] are being paid now.
+export function takeLines(items: Line[], picks: number[]) {
+  const paid: Line[] = [];
+  const rest: Line[] = [];
+  items.forEach((line, i) => {
+    const qty = Math.max(0, Math.min(line.qty, picks[i] ?? 0));
+    if (qty) paid.push({ ...line, qty });
+    if (qty < line.qty) rest.push({ ...line, qty: line.qty - qty });
+  });
+  return { paid, rest };
+}
+
+// The open bill a share sale was taken from, if it has not closed since.
+export const openShare = (bills: Book["bills"], orderId: string) =>
+  Object.keys(bills).find((key) => bills[key].shares?.includes(orderId));
+
+// A share taken before shares were linked to their bill: some open bill still
+// holds its money, but which one is unknown, so voiding would leave it paid.
+export function voidBlocked(
+  orders: Order[],
+  bills: Book["bills"],
+  order: Order,
+) {
+  if (!order.share || openShare(bills, order.id) !== undefined) return false;
+  return Object.values(bills).some((bill) => {
+    const linked = orders
+      .filter((o) => bill.shares?.includes(o.id))
+      .reduce((total, o) => total + o.total, 0);
+    return (bill.paid ?? 0) > linked;
+  });
+}
+
+function releaseShare(book: Book, order: Order): Book {
+  const key = openShare(book.bills, order.id);
+  if (key === undefined) return book;
+  const bill = { ...book.bills[key] };
+  bill.paid = (bill.paid ?? 0) - order.total;
+  bill.shares = bill.shares!.filter((id) => id !== order.id);
+  if (bill.split) bill.split = { ...bill.split, done: bill.split.done - 1 };
+  if (bill.paid <= 0) delete bill.paid;
+  if (!bill.shares.length) delete bill.shares;
+  if (!bill.split?.done) delete bill.split;
+  return { ...book, bills: { ...book.bills, [key]: bill } };
+}
+
+// Marks a sale voided; the record stays. A share of a bill that is still open
+// is owed again. Returns what it was given if there is nothing to do.
+export function voidSale(
+  orders: Order[],
+  book: Book,
+  id: string,
+  voided: Void,
+) {
+  const order = orders.find((o) => o.id === id);
+  if (
+    !order ||
+    order.voided ||
+    !voided.reason.trim() ||
+    voidBlocked(orders, book.bills, order)
+  )
+    return { orders, book };
+  return {
+    orders: orders.map((o) => (o === order ? { ...o, voided } : o)),
+    book: releaseShare(book, order),
+  };
+}
+
+// One day's history. Voided sales are listed but not counted.
+export function daySales(orders: Order[], now: Date) {
+  const day = now.toDateString();
+  const list = orders.filter((o) => new Date(o.time).toDateString() === day);
+  const counted = list.filter((o) => !o.voided);
+  return {
+    list,
+    count: counted.length,
+    voided: list.length - counted.length,
+    total: counted.reduce((total, o) => total + o.total, 0),
+  };
+}
+
+const qtyOf = (items: Line[], productId: number) =>
+  items.reduce(
+    (total, line) => total + (line.productId === productId ? line.qty : 0),
+    0,
+  );
+
+// A sold-out product may stay on a bill or shrink, never grow.
+export const canChange = (before: Line[], after: Line[], soldOut: number[]) =>
+  soldOut.every((id) => qtyOf(after, id) <= qtyOf(before, id));
+
+export const toggleSoldOut = (soldOut: number[], id: number) =>
+  soldOut.includes(id) ? soldOut.filter((v) => v !== id) : [...soldOut, id];

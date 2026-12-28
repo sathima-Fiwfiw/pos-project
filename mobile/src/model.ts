@@ -1,0 +1,27 @@
+export type Line = {
+  productId: number;
+  name: string;
+  price: number;
+  qty: number;
+  detail: string;
+  options: string[];
+  note: string;
+};
+export type Order = {
+  id: string;
+  time: number;
+  table: string;
+  items: Line[];
+  total: number;
+  discount: number;
+  method: string;
+  // One person's share of an equally split bill.
+  share?: string;
+  paidBefore?: number;
+  // Set when the sale is cancelled. The record is kept.
+  voided?: Void;
+};
+export type Void = { time: number; reason: string; by: string };
+export const money = (value: number) => "฿" + value.toLocaleString("en-US");
+export const subtotal = (items: Line[]) =>
+  items.reduce((sum, item) => sum + item.qty * item.price, 0);
