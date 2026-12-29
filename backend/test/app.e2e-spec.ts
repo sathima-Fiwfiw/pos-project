@@ -24,6 +24,7 @@ const fakePrisma = () => ({
   recipeItem: fakeModel(),
   posRegister: fakeModel(),
   branch: fakeModel(),
+  diningTable: fakeModel(),
   user: fakeModel(),
   $transaction: vi.fn((ops: Promise<unknown>[]) => Promise.all(ops)),
 });
@@ -755,5 +756,82 @@ describe('POS API (e2e)', () => {
       where: { id: 'ing-pork' },
       data: { stockQty: 350 },
     });
+  });
+
+  it('POST/PATCH/DELETE /stores handles creation with initial tables, duplicate code 409, rate validation, and last-store protection', async () => {
+    // Reject blank store name
+    await http().post('/stores').send({ name: '  ' }).expect(400);
+
+    // Reject invalid VAT > 100
+    prisma.branch.findMany.mockResolvedValueOnce([]);
+    await http().post('/stores').send({ name: 'Mellow Cafe', vatRate: 150 }).expect(400);
+
+    // Create store with 3 initial tables
+    prisma.branch.findMany.mockResolvedValueOnce([{ code: 'HQ' }]);
+    await http()
+      .post('/stores')
+      .send({ name: 'Mellow Cafe', code: 'mellow', initialTableCount: 3 })
+      .expect(201);
+    expect(prisma.branch.create).toHaveBeenCalledWith(
+      expect.objectContaining({
+        data: expect.objectContaining({ name: 'Mellow Cafe', code: 'MELLOW' }),
+      }),
+    );
+    expect(prisma.diningTable.createMany).toHaveBeenCalledWith({
+      data: [
+        expect.objectContaining({ branchId: 'new', name: '1', displayOrder: 1 }),
+        expect.objectContaining({ branchId: 'new', name: '2', displayOrder: 2 }),
+        expect.objectContaining({ branchId: 'new', name: '3', displayOrder: 3 }),
+      ],
+    });
+
+    // Reject duplicate code
+    prisma.branch.findMany.mockResolvedValueOnce([{ code: 'MELLOW' }]);
+    await http()
+      .post('/stores')
+      .send({ name: 'ร้านซ้ำ', code: 'mellow' })
+      .expect(409);
+
+    // Block deleting the last remaining store
+    prisma.branch.findUnique.mockResolvedValueOnce({ id: 'b1', name: 'สาขาหลัก' });
+    prisma.branch.findMany.mockResolvedValueOnce([{ id: 'b1' }]);
+    await http().delete('/stores/b1').expect(409);
+    expect(prisma.branch.delete).not.toHaveBeenCalled();
+  });
+
+  it('POST/DELETE /stores/:storeId/tables prevents duplicate names, bulk-creates next free numbers, and deletes tables', async () => {
+    // Duplicate table name in same store -> 409
+    prisma.branch.findUnique.mockResolvedValueOnce({ id: 'b1' });
+    prisma.diningTable.findMany.mockResolvedValueOnce([
+      { id: 't1', name: 'A1', displayOrder: 1 },
+    ]);
+    await http()
+      .post('/stores/b1/tables')
+      .send({ name: 'a1', seats: 4 })
+      .expect(409);
+
+    // Bulk add skips existing "A1" and creates "A2", "A3"
+    prisma.branch.findUnique.mockResolvedValueOnce({ id: 'b1' });
+    prisma.diningTable.findMany.mockResolvedValueOnce([
+      { name: 'A1', displayOrder: 1 },
+    ]);
+    await http()
+      .post('/stores/b1/tables/bulk')
+      .send({ count: 2, prefix: 'A', zone: 'ในร้าน', seats: 4 })
+      .expect(201);
+    expect(prisma.diningTable.createMany).toHaveBeenCalledWith({
+      data: [
+        expect.objectContaining({ branchId: 'b1', name: 'A2', zone: 'ในร้าน', seats: 4 }),
+        expect.objectContaining({ branchId: 'b1', name: 'A3', zone: 'ในร้าน', seats: 4 }),
+      ],
+    });
+
+    // Delete table -> 200 (and 404 when missing)
+    prisma.diningTable.findUnique.mockResolvedValueOnce(null);
+    await http().delete('/stores/b1/tables/nope').expect(404);
+
+    prisma.diningTable.findUnique.mockResolvedValueOnce({ id: 't1', branchId: 'b1' });
+    await http().delete('/stores/b1/tables/t1').expect(200);
+    expect(prisma.diningTable.delete).toHaveBeenCalledWith({ where: { id: 't1' } });
   });
 });

@@ -1,4 +1,4 @@
-import { useEffect, useState } from 'react';
+import { useCallback, useEffect, useState } from 'react';
 import { Sidebar } from './components/Sidebar/Sidebar';
 import { Topbar } from './components/Topbar/Topbar';
 import { api } from './lib/api';
@@ -7,6 +7,7 @@ import { CategoriesPage } from './pages/CategoriesPage/CategoriesPage';
 import { IngredientsRecipesPage } from './pages/IngredientsRecipesPage/IngredientsRecipesPage';
 import { ProductsPage } from './pages/ProductsPage/ProductsPage';
 import { SalesPage } from './pages/SalesPage/SalesPage';
+import { StoresPage } from './pages/StoresPage/StoresPage';
 import {
   BRANCH_OPTIONS,
   type BranchOption,
@@ -16,6 +17,7 @@ import './App.css';
 
 const SECTION_META: Record<NavSectionId, { title: string }> = {
   sales: { title: 'ยอดขายและประวัติบิล' },
+  stores: { title: 'ร้านค้าและการจัดการโต๊ะ' },
   categories: { title: 'หมวดหมู่สินค้า' },
   products: { title: 'รายการสินค้าและราคา' },
   ingredients: { title: 'วัตถุดิบและสูตรอาหาร' },
@@ -146,10 +148,27 @@ export function App() {
     navigateToSection('recipes');
   };
 
+  const handleStoresChanged = useCallback((nextStores: BranchOption[]) => {
+    if (nextStores.length === 0) return;
+    setBranches(nextStores);
+    setSelectedBranchId((prev) =>
+      nextStores.some((b) => b.id === prev) ? prev : nextStores[0].id
+    );
+  }, []);
+
   const renderPage = () => {
     switch (activeSection) {
       case 'sales':
         return <SalesPage />;
+      case 'stores':
+        return (
+          <StoresPage
+            selectedBranchId={selectedBranchId}
+            onSelectBranch={setSelectedBranchId}
+            onStoresChanged={handleStoresChanged}
+            onTriggerSync={handleTriggerSync}
+          />
+        );
       case 'categories':
         return <CategoriesPage onTriggerSync={handleTriggerSync} />;
       case 'products':

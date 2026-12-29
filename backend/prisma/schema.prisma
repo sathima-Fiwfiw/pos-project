@@ -77,16 +77,41 @@ model RecipeItem {
 }
 
 model Branch {
+  id                String        @id @default(cuid())
+  code              String        @unique
+  name              String
+  terminalInfo      String        @default("1 เครื่อง POS")
+  status            String        @default("active")
+  phone             String        @default("")
+  address           String        @default("")
+  taxId             String        @default("")
+  vatRate           Float         @default(7)
+  serviceChargeRate Float         @default(0)
+  promptPayId       String        @default("")
+  receiptHeader     String        @default("")
+  receiptFooter     String        @default("ขอบคุณที่ใช้บริการ")
+  users             User[]
+  tables            DiningTable[]
+  createdAt         DateTime      @default(now())
+  updatedAt         DateTime      @updatedAt
+
+  @@map("branches")
+}
+
+model DiningTable {
   id           String   @id @default(cuid())
-  code         String   @unique
   name         String
-  terminalInfo String
-  status       String   @default("active")
-  users        User[]
+  zone         String   @default("โซนหลัก")
+  seats        Int      @default(4)
+  displayOrder Int      @default(1)
+  isActive     Boolean  @default(true)
+  branchId     String
+  branch       Branch   @relation(fields: [branchId], references: [id], onDelete: Cascade)
   createdAt    DateTime @default(now())
   updatedAt    DateTime @updatedAt
 
-  @@map("branches")
+  @@unique([branchId, name])
+  @@map("dining_tables")
 }
 
 model Role {

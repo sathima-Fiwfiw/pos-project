@@ -17,6 +17,8 @@ import { Btn, T, orange, row, useTheme } from "./ui";
 
 type Props = {
   book: Book;
+  tableNames?: string[];
+  storeName?: string;
   onTable: (table: string) => void;
   onMerge: (tables: string[]) => void;
   onUnmerge: (key: string) => void;
@@ -24,8 +26,12 @@ type Props = {
   onMenu: () => void;
 };
 
+const DEFAULT_TABLES = Array.from({ length: 12 }, (_, i) => String(i + 1));
+
 export default function Tables({
   book,
+  tableNames,
+  storeName,
   onTable,
   onMerge,
   onUnmerge,
@@ -72,6 +78,11 @@ export default function Tables({
     >
       <View style={{ width: gridWidth, gap: spacing.xxl }}>
         <View style={{ alignItems: "center", gap: spacing.xs }}>
+          {!!storeName && (
+            <T b size={14} color={orange}>
+              {storeName}
+            </T>
+          )}
           <T b size={28}>
             {joining ? "รวมโต๊ะ" : moving ? "ย้ายโต๊ะ" : "เลือกโต๊ะ"}
           </T>
@@ -94,7 +105,18 @@ export default function Tables({
         <View
           style={{ flexDirection: "row", flexWrap: "wrap", gap: spacing.lg }}
         >
-          {Array.from({ length: 12 }, (_, i) => String(i + 1)).map((n, i) => {
+          {(() => {
+            const base =
+              tableNames !== undefined ? tableNames : DEFAULT_TABLES;
+            const openKeys = Object.keys(book.bills)
+              .filter((k) => k && k !== "กลับบ้าน")
+              .flatMap((k) => k.split("+"));
+            const mergedList = [...base];
+            for (const k of openKeys) {
+              if (!mergedList.includes(k)) mergedList.push(k);
+            }
+            return mergedList;
+          })().map((n, i) => {
             const key = keyFor(book.bills, n);
             const bill = book.bills[key];
             const others = key.split("+").filter((t) => t !== n);

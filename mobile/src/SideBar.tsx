@@ -1,4 +1,4 @@
-import { ScrollView, View } from "react-native";
+import { ScrollView, Text, View } from "react-native";
 import {
   Moon,
   RefreshCw,
@@ -26,6 +26,7 @@ type Props = {
   dark: boolean;
   onTheme: () => void;
   initials: string;
+  storeName?: string;
 };
 
 const icon = { width: touch.minSize, minHeight: 44, paddingHorizontal: 0 };
@@ -57,6 +58,20 @@ export default function SideBar(p: Props) {
           <T b size={12} color={colors.successDarkDot}>
             ● เปิดร้าน
           </T>
+          {!!p.storeName && (
+            <Text
+              numberOfLines={2}
+              style={{
+                fontSize: 11,
+                lineHeight: 15,
+                color: colors.textOnDarkMuted,
+                textAlign: "center",
+                paddingHorizontal: 6,
+              }}
+            >
+              {p.storeName}
+            </Text>
+          )}
           {p.tabs.map(({ id, label, Icon }) => {
             const on = p.current === id;
             return (
