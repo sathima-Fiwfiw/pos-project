@@ -151,9 +151,6 @@ export function RecipesTab({
                 >
                   <div className="menu-item-card__info">
                     <span className="menu-item-card__name">{menu.name}</span>
-                    <span className="menu-item-card__meta">
-                      {menu.sku} • ขาย ฿{menu.sellingPrice.toFixed(2)}
-                    </span>
                   </div>
                   <span
                     className={`menu-item-card__count ${
@@ -194,10 +191,6 @@ export function RecipesTab({
             <h2 className="recipe-editor__title">
               สูตร: {activeRecipe.name} — ขาย ฿{activeRecipe.sellingPrice.toFixed(2)}
             </h2>
-            <p className="recipe-editor__sub">
-              รหัส {activeRecipe.sku} • หมวด{activeRecipe.category} •
-              ตัดสต็อกอัตโนมัติเมื่อบันทึกบิลบน Tablet POS
-            </p>
           </div>
           <span className="pill pill--status-active">
             <span className="pill__dot" aria-hidden="true" />
@@ -332,9 +325,6 @@ export function RecipesTab({
         </div>
 
         <div className="recipe-editor__footer">
-          <span className="recipe-editor__timestamp">
-            อัปเดตล่าสุดเมื่อ 2 นาทีที่แล้ว • พร้อมซิงก์คลังสินค้า
-          </span>
           <div className="recipe-editor__actions">
             <button
               type="button"

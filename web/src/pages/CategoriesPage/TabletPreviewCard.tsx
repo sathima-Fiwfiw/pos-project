@@ -26,7 +26,6 @@ export function TabletPreviewCard({
     >
       <div className="preview-strip__header">
         <h2 className="preview-strip__title">ตัวอย่างแถบเมนูบน Tablet POS</h2>
-        <span className="preview-strip__hint">ลากแถวด้านบนเพื่อเปลี่ยนลำดับ</span>
       </div>
 
       <div className="preview-bar" role="tablist" aria-label="ตัวอย่างแท็บหมวดหมู่ Tablet POS">

@@ -10,6 +10,7 @@ import {
 import { ApiTags } from '@nestjs/swagger';
 import {
   ProductsService,
+  type BulkImportProductInput,
   type CreateProductInput,
   type UpdateProductInput,
 } from './products.service.js';
@@ -22,6 +23,11 @@ export class ProductsController {
   @Get()
   findAll() {
     return this.productsService.findAll();
+  }
+
+  @Post('import')
+  importBulk(@Body() body: { items: BulkImportProductInput[] }) {
+    return this.productsService.importBulk(body?.items ?? []);
   }
 
   @Post()

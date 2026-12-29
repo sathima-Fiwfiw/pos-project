@@ -24,6 +24,14 @@ export interface UpdateProductInput {
   imageUrl?: string | null;
 }
 
+export interface BulkImportProductInput {
+  name: string;
+  sku?: string;
+  category?: string;
+  price: number;
+  isAvailable?: boolean;
+}
+
 const CATEGORY_ICON_THEMES: Record<string, { bg: string; color: string }> = {
   ก๋วยเตี๋ยว: { bg: '#FFF7ED', color: '#C2410C' },
   เกาเหลา: { bg: '#FEF3C7', color: '#B45309' },
@@ -180,5 +188,125 @@ export class ProductsService {
     this.uploadsService.deleteLocalProductImage(current.imageUrl);
     await this.prisma.product.delete({ where: { id } });
     return this.findAll();
+  }
+
+  async importBulk(items: BulkImportProductInput[]) {
+    if (!Array.isArray(items) || items.length === 0) {
+      throw new BadRequestException('ไม่พบรายการสินค้าสำหรับนำเข้า');
+    }
+
+    const existingCategories = await this.prisma.category.findMany({
+      orderBy: { displayOrder: 'asc' },
+    });
+    const categoryMap = new Map(existingCategories.map((c) => [c.name, c]));
+    let nextOrder = existingCategories.length + 1;
+
+    const existingProducts = await this.prisma.product.findMany();
+    const productBySku = new Map(existingProducts.map((p) => [p.sku.toUpperCase(), p]));
+    const productByName = new Map(
+      existingProducts.map((p) => [p.name.trim().toLowerCase(), p]),
+    );
+    const usedSkus = new Set(existingProducts.map((p) => p.sku.toUpperCase()));
+
+    let autoSeq = 1;
+    const generateSku = () => {
+      while (true) {
+        const candidate = `IMP-${String(autoSeq++).padStart(3, '0')}`;
+        if (!usedSkus.has(candidate)) {
+          usedSkus.add(candidate);
+          return candidate;
+        }
+      }
+    };
+
+    let created = 0;
+    let updated = 0;
+    let skipped = 0;
+
+    for (const raw of items) {
+      const name = raw.name?.trim();
+      const price = Number(raw.price);
+      if (!name || Number.isNaN(price) || price < 0) {
+        skipped++;
+        continue;
+      }
+
+      const categoryName = raw.category?.trim();
+      let categoryId: string | null = null;
+      if (categoryName) {
+        let cat = categoryMap.get(categoryName);
+        if (!cat) {
+          cat = await this.prisma.category.create({
+            data: {
+              name: categoryName,
+              displayOrder: nextOrder++,
+              badgeColor: '#EA580C',
+              showOnTablet: true,
+              isActive: true,
+            },
+          });
+          categoryMap.set(categoryName, cat);
+        }
+        categoryId = cat.id;
+      } else if (existingCategories[0]) {
+        categoryId = existingCategories[0].id;
+      }
+
+      const isAvailable = raw.isAvailable ?? true;
+      const theme = (categoryName && CATEGORY_ICON_THEMES[categoryName]) || {
+        bg: '#FFF7ED',
+        color: '#C2410C',
+      };
+
+      const rawSku = raw.sku?.trim().toUpperCase();
+      const existingBySku = rawSku ? productBySku.get(rawSku) : undefined;
+      const existingByName = !rawSku
+        ? productByName.get(name.toLowerCase())
+        : undefined;
+      const target = existingBySku ?? existingByName;
+
+      if (target) {
+        const saved = await this.prisma.product.update({
+          where: { id: target.id },
+          data: {
+            name,
+            price,
+            isAvailable,
+            stockMode: isAvailable ? target.stockMode : 'ปิดขายชั่วคราว',
+            categoryId: categoryId ?? target.categoryId,
+            iconBg: theme.bg,
+            iconColor: theme.color,
+          },
+        });
+        productBySku.set(saved.sku.toUpperCase(), saved);
+        productByName.set(saved.name.trim().toLowerCase(), saved);
+        updated++;
+      } else {
+        const sku = rawSku || generateSku();
+        usedSkus.add(sku);
+        const saved = await this.prisma.product.create({
+          data: {
+            name,
+            sku,
+            price,
+            isAvailable,
+            stockMode: isAvailable ? 'ขายหน้าร้าน' : 'ปิดขายชั่วคราว',
+            iconBg: theme.bg,
+            iconColor: theme.color,
+            categoryId,
+          },
+        });
+        productBySku.set(saved.sku.toUpperCase(), saved);
+        productByName.set(saved.name.trim().toLowerCase(), saved);
+        created++;
+      }
+    }
+
+    return {
+      created,
+      updated,
+      skipped,
+      products: await this.findAll(),
+    };
   }
 }

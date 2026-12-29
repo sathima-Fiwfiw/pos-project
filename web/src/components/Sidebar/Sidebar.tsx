@@ -27,8 +27,8 @@ const STORE_CONFIG_ITEMS: NavItemConfig[] = [
 ];
 
 const ORG_ITEMS: NavItemConfig[] = [
-  { id: 'branches', label: 'สาขาและพนักงาน', icon: <UsersIcon size={18} />, badge: 'Sprint 2' },
-  { id: 'roles', label: 'สิทธิ์และการตรวจสอบ', icon: <ShieldIcon size={18} />, badge: 'Sprint 2' },
+  { id: 'branches', label: 'สาขาและพนักงาน', icon: <UsersIcon size={18} /> },
+  { id: 'roles', label: 'สิทธิ์และการตรวจสอบ', icon: <ShieldIcon size={18} /> },
 ];
 
 interface SidebarProps {
@@ -70,9 +70,7 @@ export function Sidebar({
             <div className="sidebar__brand-text">
               <div className="sidebar__brand-row">
                 <span className="sidebar__brand-name">POS Config</span>
-                <span className="sidebar__platform-tag">React Web</span>
               </div>
-              <span className="sidebar__brand-sub">Owner Back-Office</span>
             </div>
             <button
               type="button"
@@ -143,7 +141,6 @@ export function Sidebar({
             </div>
             <div className="sidebar__owner-info">
               <div className="sidebar__owner-name">คุณสมศักดิ์ (Owner)</div>
-              <div className="sidebar__owner-meta">3 สาขา • ใช้งานปกติ</div>
             </div>
           </div>
         </div>

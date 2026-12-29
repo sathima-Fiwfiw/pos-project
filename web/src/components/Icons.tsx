@@ -289,3 +289,45 @@ export function ImageUploadIcon({ size = 20, ...props }: IconProps) {
     </svg>
   );
 }
+
+export function UploadIcon({ size = 16, ...props }: IconProps) {
+  return (
+    <svg width={size} height={size} viewBox="0 0 16 16" fill="none" aria-hidden="true" {...props}>
+      <path
+        d="M8 10.5V2.75M8 2.75L5 5.75M8 2.75L11 5.75"
+        stroke="currentColor"
+        strokeWidth="1.5"
+        strokeLinecap="round"
+        strokeLinejoin="round"
+      />
+      <path
+        d="M2.5 10.5V12.25C2.5 12.94 3.06 13.5 3.75 13.5H12.25C12.94 13.5 13.5 12.94 13.5 12.25V10.5"
+        stroke="currentColor"
+        strokeWidth="1.5"
+        strokeLinecap="round"
+        strokeLinejoin="round"
+      />
+    </svg>
+  );
+}
+
+export function DownloadIcon({ size = 16, ...props }: IconProps) {
+  return (
+    <svg width={size} height={size} viewBox="0 0 16 16" fill="none" aria-hidden="true" {...props}>
+      <path
+        d="M8 2.75V10.5M8 10.5L5 7.5M8 10.5L11 7.5"
+        stroke="currentColor"
+        strokeWidth="1.5"
+        strokeLinecap="round"
+        strokeLinejoin="round"
+      />
+      <path
+        d="M2.5 10.5V12.25C2.5 12.94 3.06 13.5 3.75 13.5H12.25C12.94 13.5 13.5 12.94 13.5 12.25V10.5"
+        stroke="currentColor"
+        strokeWidth="1.5"
+        strokeLinecap="round"
+        strokeLinejoin="round"
+      />
+    </svg>
+  );
+}

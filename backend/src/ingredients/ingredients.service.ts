@@ -66,4 +66,60 @@ export class IngredientsService {
 
     return this.findAll();
   }
+
+  async importBulk(items: SaveIngredientInput[]) {
+    if (!Array.isArray(items) || items.length === 0) {
+      throw new BadRequestException('ไม่พบรายการวัตถุดิบสำหรับนำเข้า');
+    }
+
+    const existing = await this.prisma.ingredient.findMany({
+      select: { id: true, name: true },
+    });
+    const existingByName = new Map(existing.map((i) => [i.name.trim(), i.id]));
+
+    let created = 0;
+    let updated = 0;
+    let skipped = 0;
+
+    for (const raw of items) {
+      const name = raw.name?.trim();
+      const unitCost = Number(raw.unitCost ?? 0);
+      const stockQty = Number(raw.stockQty ?? 0);
+      if (!name || Number.isNaN(unitCost) || unitCost < 0) {
+        skipped++;
+        continue;
+      }
+
+      const unit = raw.unit?.trim() || 'g';
+      const safeStock = Number.isNaN(stockQty) || stockQty < 0 ? 0 : stockQty;
+      const existingId = existingByName.get(name);
+
+      if (existingId) {
+        await this.prisma.ingredient.update({
+          where: { id: existingId },
+          data: { unit, unitCost, stockQty: safeStock, isActive: true },
+        });
+        updated++;
+      } else {
+        const saved = await this.prisma.ingredient.create({
+          data: {
+            name,
+            unit,
+            unitCost,
+            stockQty: safeStock,
+            isActive: true,
+          },
+        });
+        existingByName.set(name, saved.id);
+        created++;
+      }
+    }
+
+    return {
+      created,
+      updated,
+      skipped,
+      ingredients: await this.findAll(),
+    };
+  }
 }

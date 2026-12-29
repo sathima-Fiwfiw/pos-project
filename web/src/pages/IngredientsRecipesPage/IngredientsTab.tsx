@@ -1,21 +1,52 @@
 import { useMemo, useState } from 'react';
-import { CloseIcon, PlusIcon, SearchIcon } from '../../components/Icons';
+import { CloseIcon, PlusIcon, SearchIcon, UploadIcon } from '../../components/Icons';
+import {
+  ExcelImportModal,
+  type ExcelColumn,
+} from '../../components/ExcelImportModal/ExcelImportModal';
+import {
+  downloadIngredientsTemplate,
+  formatUnitCost,
+  parseIngredientsSheet,
+  pickDefaultIngredientSheet,
+  type ImportedIngredientRow,
+} from '../../lib/excel';
 import type { Ingredient, MenuRecipe } from '../../types/recipe';
 
 interface IngredientsTabProps {
   ingredients: Ingredient[];
   recipes: MenuRecipe[];
   onSaveIngredient: (ingredient: Ingredient, isNew: boolean) => void;
+  onImportIngredients: (items: ImportedIngredientRow[]) => Promise<void>;
 }
 
 const UNIT_OPTIONS = ['g', 'ml', 'ชุด', 'ฟอง', 'ชิ้น', 'kg', 'L'];
+
+const INGREDIENT_EXCEL_COLUMNS: ExcelColumn<ImportedIngredientRow>[] = [
+  { key: 'name', label: 'ชื่อวัตถุดิบ', render: (r) => r.name || '—' },
+  { key: 'unit', label: 'หน่วย', align: 'center', render: (r) => r.unit },
+  {
+    key: 'unitCost',
+    label: 'ต้นทุน / หน่วย',
+    align: 'right',
+    render: (r) => formatUnitCost(r.unitCost),
+  },
+  {
+    key: 'stockQty',
+    label: 'คงเหลือ',
+    align: 'right',
+    render: (r) => r.stockQty.toLocaleString(),
+  },
+];
 
 export function IngredientsTab({
   ingredients,
   recipes,
   onSaveIngredient,
+  onImportIngredients,
 }: IngredientsTabProps) {
   const [searchQuery, setSearchQuery] = useState('');
+  const [importOpen, setImportOpen] = useState(false);
   const [drawerOpen, setDrawerOpen] = useState(false);
   const [mode, setMode] = useState<'edit' | 'create'>('edit');
   const [selectedId, setSelectedId] = useState<string | null>(
@@ -119,10 +150,20 @@ export function IngredientsTab({
           </span>
         </div>
 
-        <button type="button" className="btn btn--primary" onClick={handleCreateNew}>
-          <PlusIcon size={16} />
-          <span>เพิ่มวัตถุดิบ</span>
-        </button>
+        <div className="toolbar-actions">
+          <button
+            type="button"
+            className="btn btn--secondary"
+            onClick={() => setImportOpen(true)}
+          >
+            <UploadIcon size={16} />
+            <span>นำเข้า Excel</span>
+          </button>
+          <button type="button" className="btn btn--primary" onClick={handleCreateNew}>
+            <PlusIcon size={16} />
+            <span>เพิ่มวัตถุดิบ</span>
+          </button>
+        </div>
       </div>
 
       <section className="card" aria-label="รายการวัตถุดิบทั้งหมด">
@@ -158,7 +199,7 @@ export function IngredientsTab({
                     </td>
                     <td className="num-col">
                       <span className="product-count">
-                        ฿{ing.unitCost.toFixed(2)}
+                        {formatUnitCost(ing.unitCost)}
                       </span>
                     </td>
                     <td className="num-col">
@@ -205,9 +246,6 @@ export function IngredientsTab({
                 <h2 id="ing-drawer-title" className="drawer-panel__title">
                   {mode === 'edit' ? 'แก้ไขข้อมูลวัตถุดิบ' : 'เพิ่มวัตถุดิบใหม่'}
                 </h2>
-                <p className="drawer-panel__subtitle">
-                  ต้นทุนที่เปลี่ยนจะคำนวณสูตรอาหารทุกเมนูใหม่อัตโนมัติ
-                </p>
               </div>
               <button
                 type="button"
@@ -251,6 +289,9 @@ export function IngredientsTab({
                       value={unit}
                       onChange={(e) => setUnit(e.target.value)}
                     >
+                      {!UNIT_OPTIONS.includes(unit) && unit && (
+                        <option value={unit}>{unit}</option>
+                      )}
                       {UNIT_OPTIONS.map((u) => (
                         <option key={u} value={u}>
                           {u}
@@ -266,7 +307,7 @@ export function IngredientsTab({
                     <input
                       id="ing-cost"
                       type="number"
-                      step="0.01"
+                      step="0.0001"
                       min="0"
                       className="form-field__input"
                       value={unitCost}
@@ -312,6 +353,16 @@ export function IngredientsTab({
           </div>
         </div>
       )}
+      <ExcelImportModal
+        isOpen={importOpen}
+        title="นำเข้าวัตถุดิบจาก Excel"
+        columns={INGREDIENT_EXCEL_COLUMNS}
+        pickDefaultSheet={pickDefaultIngredientSheet}
+        parseSheet={parseIngredientsSheet}
+        onDownloadTemplate={downloadIngredientsTemplate}
+        onImport={onImportIngredients}
+        onClose={() => setImportOpen(false)}
+      />
     </div>
   );
 }

@@ -1,0 +1,599 @@
+import * as XLSX from 'xlsx';
+
+export interface ImportedProductRow {
+  name: string;
+  sku?: string;
+  category?: string;
+  price: number;
+  isAvailable: boolean;
+}
+
+export interface ImportedIngredientRow {
+  name: string;
+  unit: string;
+  unitCost: number;
+  stockQty: number;
+}
+
+export interface ParsedExcelRow<T> {
+  rowNumber: number;
+  data: T;
+  error?: string;
+  note?: string;
+}
+
+export interface LoadedWorkbook {
+  workbook: XLSX.WorkBook;
+  sheetNames: string[];
+}
+
+export async function loadExcelWorkbook(file: File): Promise<LoadedWorkbook> {
+  const buffer = await file.arrayBuffer();
+  const workbook = XLSX.read(buffer, { type: 'array' });
+  return {
+    workbook,
+    sheetNames: workbook.SheetNames,
+  };
+}
+
+function normalizeHeader(raw: string): string {
+  return raw
+    .replace(/\r?\n/g, ' ')
+    .trim()
+    .toLowerCase()
+    .replace(/[\s_/\-|★*[\]()]+/g, '');
+}
+
+function toStringValue(value: unknown): string {
+  if (value === null || value === undefined) return '';
+  return String(value).replace(/\r?\n/g, ' ').trim();
+}
+
+function toNumberValue(value: unknown): number {
+  if (typeof value === 'number') {
+    return Number.isFinite(value) ? value : Number.NaN;
+  }
+  const str = toStringValue(value);
+  if (!str || str === '-' || str === '—') return Number.NaN;
+  const cleaned = str.replace(/[฿,\s]/g, '');
+  if (!cleaned) return Number.NaN;
+  return Number.parseFloat(cleaned);
+}
+
+function isSummaryOrFooterText(text: string): boolean {
+  const t = text.trim();
+  if (!t) return false;
+  return (
+    t.startsWith('รวม /') ||
+    t.startsWith('รวมงบ') ||
+    t.startsWith('รวมทั้ง') ||
+    t.startsWith('เฉลี่ย') ||
+    t.startsWith('แก้ได้เฉพาะ') ||
+    t.startsWith('ราคาขายที่กรอก') ||
+    t.startsWith('ราคาขายกรอก') ||
+    t.startsWith('กรอกช่องสีเหลือง') ||
+    t.startsWith('หมายเหตุ:') ||
+    t.startsWith('ตัวเลขทุกช่อง') ||
+    t.startsWith('ปริมาณน้ำซุป')
+  );
+}
+
+function normalizeUnit(raw: string): string {
+  const t = raw.trim();
+  if (!t) return 'g';
+  if (t === 'กรัม') return 'g';
+  if (t === 'กิโลกรัม') return 'kg';
+  if (t === 'มล.' || t === 'มิลลิลิตร') return 'ml';
+  if (t === 'ลิตร') return 'L';
+  return t;
+}
+
+function matchColumnIndex(
+  headers: string[],
+  exactAliases: string[],
+  containsAliases: string[] = []
+): number {
+  const normExact = exactAliases.map(normalizeHeader);
+  for (let i = 0; i < headers.length; i++) {
+    if (headers[i] && normExact.includes(headers[i])) return i;
+  }
+  const normContains = containsAliases.map(normalizeHeader);
+  for (let i = 0; i < headers.length; i++) {
+    if (headers[i] && normContains.some((alias) => headers[i].includes(alias))) {
+      return i;
+    }
+  }
+  return -1;
+}
+
+function detectHeaderRow(
+  matrix: unknown[][],
+  keyKeywords: string[]
+): { headerRowIdx: number; normHeaders: string[] } {
+  const normKeywords = keyKeywords.map(normalizeHeader);
+  const scanLimit = Math.min(matrix.length, 10);
+
+  let bestIdx = 0;
+  let bestScore = -1;
+  let bestHeaders: string[] = [];
+
+  for (let r = 0; r < scanLimit; r++) {
+    const row = matrix[r] ?? [];
+    const normRow = row.map((cell) => normalizeHeader(toStringValue(cell)));
+    let score = 0;
+    for (const cell of normRow) {
+      if (!cell) continue;
+      if (normKeywords.some((kw) => cell === kw || cell.includes(kw))) {
+        score++;
+      }
+    }
+    if (score > bestScore) {
+      bestScore = score;
+      bestIdx = r;
+      bestHeaders = normRow;
+    }
+  }
+
+  return { headerRowIdx: bestIdx, normHeaders: bestHeaders };
+}
+
+export function pickDefaultProductSheet(sheetNames: string[]): string {
+  const priorityMatchers = [
+    (n: string) => n.includes('สรุปต้นทุน'),
+    (n: string) => n.includes('เมนู') || n.includes('สินค้า'),
+    (n: string) => n.includes('สูตรอาหาร'),
+    (n: string) => n.toLowerCase().includes('product') || n.toLowerCase().includes('menu'),
+  ];
+  for (const match of priorityMatchers) {
+    const found = sheetNames.find(match);
+    if (found) return found;
+  }
+  return sheetNames[0] ?? '';
+}
+
+export function pickDefaultIngredientSheet(sheetNames: string[]): string {
+  const priorityMatchers = [
+    (n: string) => n.includes('ราคาวัตถุดิบ'),
+    (n: string) => n.includes('วัตถุดิบ'),
+    (n: string) => n.toLowerCase().includes('ingredient'),
+  ];
+  for (const match of priorityMatchers) {
+    const found = sheetNames.find(match);
+    if (found) return found;
+  }
+  return sheetNames[0] ?? '';
+}
+
+export function parseProductsSheet(
+  workbook: XLSX.WorkBook,
+  sheetName: string
+): ParsedExcelRow<ImportedProductRow>[] {
+  const sheet = workbook.Sheets[sheetName];
+  if (!sheet) return [];
+
+  const matrix = XLSX.utils.sheet_to_json<unknown[]>(sheet, {
+    header: 1,
+    defval: '',
+    raw: true,
+  });
+
+  if (matrix.length < 2) return [];
+
+  const { headerRowIdx, normHeaders } = detectHeaderRow(matrix, [
+    'ชื่อเมนู',
+    'ชื่อสินค้า',
+    'รายการสินค้า',
+    'หมวดหมู่',
+    'ราคาขาย',
+    'ราคา',
+    'product',
+    'name',
+    'price',
+  ]);
+
+  const idxName = matchColumnIndex(
+    normHeaders,
+    ['ชื่อสินค้า', 'ชื่อเมนู', 'รายการสินค้า', 'เมนู', 'สินค้า', 'name', 'product', 'productname'],
+    ['ชื่อเมนูตามป้าย', 'ชื่อเมนู', 'ชื่อสินค้า', 'รายการสินค้า']
+  );
+  const idxVersion = matchColumnIndex(
+    normHeaders,
+    ['เวอร์ชัน', 'หน่วยขาย', 'version', 'variant'],
+    ['เวอร์ชันวัตถุดิบ', 'เวอร์ชัน', 'หน่วยขาย']
+  );
+  const idxSku = matchColumnIndex(
+    normHeaders,
+    ['รหัสsku', 'sku', 'รหัส', 'รหัสสินค้า', 'code']
+  );
+  const idxCategory = matchColumnIndex(
+    normHeaders,
+    ['หมวดหมู่', 'หมวด', 'category', 'group'],
+    ['หมวดหมู่']
+  );
+  const idxPriceOverride = matchColumnIndex(
+    normHeaders,
+    ['ปรับราคาขายที่นี่รวมvat', 'ปรับราคาขายที่นี่'],
+    ['ปรับราคาขาย']
+  );
+  const idxPriceMain = matchColumnIndex(
+    normHeaders,
+    [
+      'ราคาขายรวมvatที่ใช้คำนวณ',
+      'ราคาขายรวมvatกรอกที่นี่',
+      'ราคาขายรวมvat',
+      'ราคาขาย',
+      'ราคา',
+      'price',
+      'sellingprice',
+    ],
+    ['ราคาขายรวมvat', 'ราคาขาย']
+  );
+  const idxStatus = matchColumnIndex(
+    normHeaders,
+    ['เปิดขาย', 'สถานะ', 'สถานะเมนู', 'status', 'available', 'isavailable'],
+    ['สถานะ']
+  );
+
+  if (idxName === -1) return [];
+
+  interface RawParsedProduct {
+    rowNumber: number;
+    baseName: string;
+    version: string;
+    sku?: string;
+    category?: string;
+    price: number;
+    hasPrice: boolean;
+    isAvailable: boolean;
+    statusText: string;
+  }
+
+  const collected: RawParsedProduct[] = [];
+  let currentSectionCategory = '';
+
+  for (let r = headerRowIdx + 1; r < matrix.length; r++) {
+    const row = matrix[r] ?? [];
+    const col0 = toStringValue(row[0]);
+    const rawName = toStringValue(row[idxName]);
+
+    // Track section divider banners like "▌ ขนมปังปิ้ง (Toast)"
+    if (col0.startsWith('▌')) {
+      const cleanedSection = col0.replace(/^▌\s*/, '').trim();
+      if (cleanedSection) currentSectionCategory = cleanedSection;
+      continue;
+    }
+
+    const rawCategory =
+      idxCategory >= 0 ? toStringValue(row[idxCategory]) : '';
+    if (rawCategory.startsWith('▌')) {
+      const cleanedSection = rawCategory.replace(/^▌\s*/, '').trim();
+      if (cleanedSection) currentSectionCategory = cleanedSection;
+      continue;
+    }
+
+    // Skip empty, summary, or footer rows
+    if (!rawName || isSummaryOrFooterText(rawName) || isSummaryOrFooterText(col0)) {
+      continue;
+    }
+
+    const statusText = idxStatus >= 0 ? toStringValue(row[idxStatus]) : '';
+    const statusLower = statusText.toLowerCase();
+
+    // Skip discontinued items explicitly marked as not sold in shop
+    if (statusText.includes('ไม่มีเมนูนี้ในร้าน')) {
+      continue;
+    }
+
+    const version = idxVersion >= 0 ? toStringValue(row[idxVersion]) : '';
+    const sku = idxSku >= 0 ? toStringValue(row[idxSku]).toUpperCase() : '';
+
+    const overrideNum =
+      idxPriceOverride >= 0 ? toNumberValue(row[idxPriceOverride]) : Number.NaN;
+    const mainNum =
+      idxPriceMain >= 0 ? toNumberValue(row[idxPriceMain]) : Number.NaN;
+    const price = !Number.isNaN(overrideNum) ? overrideNum : mainNum;
+    const hasPrice = !Number.isNaN(price) && price >= 0;
+
+    let isAvailable = true;
+    if (
+      statusLower &&
+      (statusLower.includes('ยังไม่เปิดขาย') ||
+        statusLower.includes('ปิด') ||
+        ['false', '0', 'no', 'n', 'ไม่'].includes(statusLower))
+    ) {
+      isAvailable = false;
+    }
+    if (!hasPrice) {
+      isAvailable = false;
+    }
+
+    collected.push({
+      rowNumber: r + 1,
+      baseName: rawName,
+      version,
+      sku: sku || undefined,
+      category: rawCategory || currentSectionCategory || undefined,
+      price: hasPrice ? Math.round(price * 100) / 100 : 0,
+      hasPrice,
+      isAvailable,
+      statusText,
+    });
+  }
+
+  // Count duplicate menu names so multi-version rows get disambiguated with "(version)"
+  const nameCounts = new Map<string, number>();
+  for (const item of collected) {
+    const key = item.baseName.toLowerCase();
+    nameCounts.set(key, (nameCounts.get(key) ?? 0) + 1);
+  }
+
+  return collected.map((item) => {
+    const isDuplicateName = (nameCounts.get(item.baseName.toLowerCase()) ?? 0) > 1;
+    const finalName =
+      isDuplicateName &&
+      item.version &&
+      !item.baseName.endsWith(`(${item.version})`)
+        ? `${item.baseName} (${item.version})`
+        : item.baseName;
+
+    let note: string | undefined;
+    if (!item.hasPrice) {
+      note = 'ยังไม่ระบุราคา (นำเข้า ฿0 · ปิดขาย)';
+    }
+
+    return {
+      rowNumber: item.rowNumber,
+      data: {
+        name: finalName,
+        sku: item.sku,
+        category: item.category,
+        price: item.price,
+        isAvailable: item.isAvailable,
+      },
+      note,
+    };
+  });
+}
+
+export function parseIngredientsSheet(
+  workbook: XLSX.WorkBook,
+  sheetName: string
+): ParsedExcelRow<ImportedIngredientRow>[] {
+  const sheet = workbook.Sheets[sheetName];
+  if (!sheet) return [];
+
+  const matrix = XLSX.utils.sheet_to_json<unknown[]>(sheet, {
+    header: 1,
+    defval: '',
+    raw: true,
+  });
+
+  if (matrix.length < 2) return [];
+
+  const { headerRowIdx, normHeaders } = detectHeaderRow(matrix, [
+    'ชื่อวัตถุดิบ',
+    'รายการวัตถุดิบ',
+    'หน่วยที่ใช้ในสูตร',
+    'หน่วย',
+    'ราคาต่อหน่วย',
+    'ต้นทุน',
+    'ingredient',
+    'unitcost',
+  ]);
+
+  const idxName = matchColumnIndex(
+    normHeaders,
+    [
+      'ชื่อวัตถุดิบเครื่องปรุง',
+      'ชื่อวัตถุดิบ',
+      'รายการวัตถุดิบ',
+      'รายการวัตถุดิบเครื่องปรุง',
+      'วัตถุดิบ',
+      'ชื่อ',
+      'name',
+      'ingredient',
+      'ingredientname',
+    ],
+    ['ชื่อวัตถุดิบ', 'รายการวัตถุดิบ']
+  );
+  const idxUnit = matchColumnIndex(
+    normHeaders,
+    ['หน่วยที่ใช้ในสูตร', 'หน่วยนับ', 'หน่วย', 'unit'],
+    ['หน่วย']
+  );
+  const idxUnitCostPreVat = matchColumnIndex(
+    normHeaders,
+    [
+      'ต้นทุนต่อหน่วย',
+      'ต้นทุนหน่วย',
+      'ต้นทุน',
+      'unitcost',
+      'cost',
+      'ราคาต่อหน่วยก่อนvatบาทสูตร',
+      'ราคาต่อหน่วยก่อนvat',
+      'ราคาต่อหน่วยบาท',
+    ],
+    ['ราคาต่อหน่วยก่อนvat', 'ต้นทุนต่อหน่วย', 'ราคาต่อหน่วย']
+  );
+  const idxUnitCostIncVat = matchColumnIndex(
+    normHeaders,
+    ['ราคาต่อหน่วยรวมvatบาทสูตร', 'ราคาต่อหน่วยรวมvat'],
+    ['ราคาต่อหน่วยรวมvat']
+  );
+  const idxPackQty = matchColumnIndex(
+    normHeaders,
+    ['ขนาดบรรจุที่ซื้อจำนวนใหญ่', 'ขนาดบรรจุ'],
+    ['ขนาดบรรจุ']
+  );
+  const idxPackPrice = matchColumnIndex(
+    normHeaders,
+    ['ราคาเต็มต่อแพ็คบาท', 'ราคาเต็มต่อแพ็ค'],
+    ['ราคาเต็มต่อแพ็ค']
+  );
+  const idxCostRate = matchColumnIndex(
+    normHeaders,
+    ['อัตราคิดต้นทุน%'],
+    ['อัตราคิดต้นทุน']
+  );
+  const idxStock = matchColumnIndex(
+    normHeaders,
+    ['คงเหลือ', 'จำนวนคงเหลือ', 'สต็อก', 'สต็อกตั้งต้น', 'stockqty', 'stock', 'qty'],
+    ['คงเหลือ', 'สต็อก']
+  );
+
+  if (idxName === -1) return [];
+
+  interface RawParsedIngredient {
+    rowNumber: number;
+    name: string;
+    unit: string;
+    unitCost: number;
+    stockQty: number;
+    error?: string;
+  }
+
+  const collected: RawParsedIngredient[] = [];
+
+  for (let r = headerRowIdx + 1; r < matrix.length; r++) {
+    const row = matrix[r] ?? [];
+    const col0 = toStringValue(row[0]);
+    const rawName = toStringValue(row[idxName]);
+
+    if (
+      !rawName ||
+      col0.startsWith('▌') ||
+      rawName.startsWith('▌') ||
+      isSummaryOrFooterText(rawName) ||
+      isSummaryOrFooterText(col0)
+    ) {
+      continue;
+    }
+
+    const rawUnit = idxUnit >= 0 ? toStringValue(row[idxUnit]) : '';
+    let unitCost =
+      idxUnitCostPreVat >= 0 ? toNumberValue(row[idxUnitCostPreVat]) : Number.NaN;
+    if (Number.isNaN(unitCost) && idxUnitCostIncVat >= 0) {
+      unitCost = toNumberValue(row[idxUnitCostIncVat]);
+    }
+    if (Number.isNaN(unitCost) && idxPackQty >= 0 && idxPackPrice >= 0) {
+      const packQty = toNumberValue(row[idxPackQty]);
+      const packPrice = toNumberValue(row[idxPackPrice]);
+      const rate =
+        idxCostRate >= 0 && !Number.isNaN(toNumberValue(row[idxCostRate]))
+          ? toNumberValue(row[idxCostRate])
+          : 100;
+      if (packQty > 0 && !Number.isNaN(packPrice)) {
+        unitCost = (packPrice / packQty) * (rate / 100);
+      }
+    }
+
+    const rawStock = idxStock >= 0 ? toStringValue(row[idxStock]) : '';
+    const stockQty = rawStock === '' ? 0 : toNumberValue(row[idxStock]);
+
+    // Skip stray note lines that have no unit and no numeric cost at all
+    if (!rawUnit && Number.isNaN(unitCost)) {
+      continue;
+    }
+
+    const errors: string[] = [];
+    if (Number.isNaN(unitCost) || unitCost < 0) {
+      errors.push('ต้นทุนไม่ถูกต้อง');
+    }
+    if (Number.isNaN(stockQty) || stockQty < 0) {
+      errors.push('สต็อกไม่ถูกต้อง');
+    }
+
+    collected.push({
+      rowNumber: r + 1,
+      name: rawName,
+      unit: normalizeUnit(rawUnit),
+      unitCost: Number.isNaN(unitCost)
+        ? 0
+        : Math.round(unitCost * 10000) / 10000,
+      stockQty: Number.isNaN(stockQty) ? 0 : stockQty,
+      error: errors.length > 0 ? errors.join(', ') : undefined,
+    });
+  }
+
+  // Disambiguate ingredients that share the same name with different units (e.g. ข้าวสวย (g) vs ข้าวสวย (ถ้วย))
+  const nameCounts = new Map<string, number>();
+  for (const item of collected) {
+    nameCounts.set(item.name, (nameCounts.get(item.name) ?? 0) + 1);
+  }
+
+  return collected.map((item) => {
+    const finalName =
+      (nameCounts.get(item.name) ?? 0) > 1
+        ? `${item.name} (${item.unit})`
+        : item.name;
+    return {
+      rowNumber: item.rowNumber,
+      data: {
+        name: finalName,
+        unit: item.unit,
+        unitCost: item.unitCost,
+        stockQty: item.stockQty,
+      },
+      error: item.error,
+    };
+  });
+}
+
+export function formatUnitCost(cost: number): string {
+  if (cost > 0 && cost < 1) {
+    return `฿${cost.toFixed(4)}`;
+  }
+  return `฿${cost.toFixed(2)}`;
+}
+
+export function downloadProductsTemplate() {
+  const rows = [
+    {
+      ชื่อสินค้า: 'บะหมี่เป็ดย่าง',
+      'รหัส SKU': 'NDL-020',
+      หมวดหมู่: 'ก๋วยเตี๋ยว',
+      ราคาขาย: 75,
+      เปิดขาย: 'เปิด',
+    },
+    {
+      ชื่อสินค้า: 'ชามะนาวเย็น',
+      'รหัส SKU': 'DRK-020',
+      หมวดหมู่: 'เครื่องดื่ม',
+      ราคาขาย: 45,
+      เปิดขาย: 'เปิด',
+    },
+  ];
+  const sheet = XLSX.utils.json_to_sheet(rows);
+  sheet['!cols'] = [
+    { wch: 26 },
+    { wch: 14 },
+    { wch: 18 },
+    { wch: 12 },
+    { wch: 12 },
+  ];
+  const wb = XLSX.utils.book_new();
+  XLSX.utils.book_append_sheet(wb, sheet, 'เมนูอาหาร');
+  XLSX.writeFile(wb, 'template-products.xlsx');
+}
+
+export function downloadIngredientsTemplate() {
+  const rows = [
+    {
+      ชื่อวัตถุดิบ: 'เส้นบะหมี่ไข่',
+      หน่วย: 'g',
+      ต้นทุนต่อหน่วย: 0.08,
+      คงเหลือ: 5000,
+    },
+    {
+      ชื่อวัตถุดิบ: 'ลูกชิ้นปลา',
+      หน่วย: 'ชิ้น',
+      ต้นทุนต่อหน่วย: 2.5,
+      คงเหลือ: 300,
+    },
+  ];
+  const sheet = XLSX.utils.json_to_sheet(rows);
+  sheet['!cols'] = [{ wch: 26 }, { wch: 12 }, { wch: 16 }, { wch: 14 }];
+  const wb = XLSX.utils.book_new();
+  XLSX.utils.book_append_sheet(wb, sheet, 'วัตถุดิบ');
+  XLSX.writeFile(wb, 'template-ingredients.xlsx');
+}

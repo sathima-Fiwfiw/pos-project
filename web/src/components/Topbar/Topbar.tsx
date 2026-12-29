@@ -5,7 +5,6 @@ import './Topbar.css';
 
 interface TopbarProps {
   title: string;
-  subtitle: string;
   branches: BranchOption[];
   selectedBranchId: string;
   onSelectBranch: (branchId: string) => void;
@@ -15,7 +14,6 @@ interface TopbarProps {
 
 export function Topbar({
   title,
-  subtitle,
   branches,
   selectedBranchId,
   onSelectBranch,
@@ -62,7 +60,6 @@ export function Topbar({
         </button>
         <div className="topbar__title-group">
           <h1 className="topbar__title">{title}</h1>
-          <p className="topbar__subtitle">{subtitle}</p>
         </div>
       </div>
 
