@@ -1,9 +1,19 @@
 import {
   BadRequestException,
+  ConflictException,
   Injectable,
   NotFoundException,
 } from '@nestjs/common';
 import { PrismaService } from '../prisma/prisma.service.js';
+
+function isUniqueConstraintError(err: unknown): boolean {
+  return (
+    typeof err === 'object' &&
+    err !== null &&
+    'code' in err &&
+    (err as { code?: unknown }).code === 'P2002'
+  );
+}
 
 export interface CreateCategoryInput {
   name: string;
@@ -44,20 +54,33 @@ export class CategoriesService {
     const name = input.name?.trim();
     if (!name) throw new BadRequestException('กรุณากรอกชื่อหมวดหมู่สินค้า');
 
+    const duplicate = await this.prisma.category.findUnique({ where: { name } });
+    if (duplicate) {
+      throw new ConflictException(`มีหมวดหมู่ชื่อ "${name}" อยู่แล้ว`);
+    }
+
     const existing = await this.prisma.category.findMany({
       orderBy: { displayOrder: 'asc' },
     });
     const showOnTablet = input.showOnTablet ?? true;
 
-    const created = await this.prisma.category.create({
-      data: {
-        name,
-        displayOrder: existing.length + 1,
-        badgeColor: input.badgeColor || '#EA580C',
-        showOnTablet,
-        isActive: showOnTablet,
-      },
-    });
+    let created;
+    try {
+      created = await this.prisma.category.create({
+        data: {
+          name,
+          displayOrder: existing.length + 1,
+          badgeColor: input.badgeColor || '#EA580C',
+          showOnTablet,
+          isActive: showOnTablet,
+        },
+      });
+    } catch (err) {
+      if (isUniqueConstraintError(err)) {
+        throw new ConflictException(`มีหมวดหมู่ชื่อ "${name}" อยู่แล้ว`);
+      }
+      throw err;
+    }
 
     if (input.displayOrder && input.displayOrder <= existing.length) {
       const targetIndex = Math.max(0, input.displayOrder - 1);
@@ -76,17 +99,31 @@ export class CategoriesService {
     const name = input.name !== undefined ? input.name.trim() : current.name;
     if (!name) throw new BadRequestException('กรุณากรอกชื่อหมวดหมู่สินค้า');
 
+    if (name !== current.name) {
+      const duplicate = await this.prisma.category.findUnique({ where: { name } });
+      if (duplicate && duplicate.id !== id) {
+        throw new ConflictException(`มีหมวดหมู่ชื่อ "${name}" อยู่แล้ว`);
+      }
+    }
+
     const showOnTablet = input.showOnTablet ?? current.showOnTablet;
 
-    await this.prisma.category.update({
-      where: { id },
-      data: {
-        name,
-        badgeColor: input.badgeColor ?? current.badgeColor,
-        showOnTablet,
-        isActive: showOnTablet,
-      },
-    });
+    try {
+      await this.prisma.category.update({
+        where: { id },
+        data: {
+          name,
+          badgeColor: input.badgeColor ?? current.badgeColor,
+          showOnTablet,
+          isActive: showOnTablet,
+        },
+      });
+    } catch (err) {
+      if (isUniqueConstraintError(err)) {
+        throw new ConflictException(`มีหมวดหมู่ชื่อ "${name}" อยู่แล้ว`);
+      }
+      throw err;
+    }
 
     if (
       input.displayOrder !== undefined &&

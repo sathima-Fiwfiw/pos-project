@@ -16,7 +16,7 @@ import type { Ingredient, MenuRecipe } from '../../types/recipe';
 interface IngredientsTabProps {
   ingredients: Ingredient[];
   recipes: MenuRecipe[];
-  onSaveIngredient: (ingredient: Ingredient, isNew: boolean) => void;
+  onSaveIngredient: (ingredient: Ingredient, isNew: boolean) => Promise<void>;
   onDeleteIngredient: (ingredient: Ingredient) => Promise<void>;
   onImportIngredients: (items: ImportedIngredientRow[]) => Promise<void>;
 }
@@ -36,7 +36,8 @@ const INGREDIENT_EXCEL_COLUMNS: ExcelColumn<ImportedIngredientRow>[] = [
     key: 'stockQty',
     label: 'คงเหลือ',
     align: 'right',
-    render: (r) => r.stockQty.toLocaleString(),
+    render: (r) =>
+      r.stockQty !== undefined ? r.stockQty.toLocaleString() : 'คงเดิม',
   },
 ];
 
@@ -119,7 +120,7 @@ export function IngredientsTab({
     setDrawerOpen(true);
   };
 
-  const handleSubmit = (event: React.FormEvent) => {
+  const handleSubmit = async (event: React.FormEvent) => {
     event.preventDefault();
     const trimmed = name.trim();
     const parsedCost = Number.parseFloat(unitCost);
@@ -130,7 +131,11 @@ export function IngredientsTab({
       return;
     }
     if (Number.isNaN(parsedCost) || parsedCost < 0) {
-      setError('กรุณากรอกต้นทุนต่อหน่วยให้ถูกต้อง');
+      setError('กรุณากรอกต้นทุนต่อหน่วยให้ถูกต้อง (ต้องไม่ติดลบ)');
+      return;
+    }
+    if (Number.isNaN(parsedStock) || parsedStock < 0) {
+      setError('กรุณากรอกจำนวนสต็อกให้ถูกต้อง (ต้องไม่ติดลบ)');
       return;
     }
 
@@ -139,14 +144,20 @@ export function IngredientsTab({
       name: trimmed,
       unit,
       unitCost: parsedCost,
-      stockQty: Number.isNaN(parsedStock) ? 0 : parsedStock,
+      stockQty: parsedStock,
       isActive: true,
     };
 
-    onSaveIngredient(payload, mode === 'create');
-    setSelectedId(payload.id);
-    setDrawerOpen(false);
-    setError(null);
+    try {
+      await onSaveIngredient(payload, mode === 'create');
+      setSelectedId(payload.id);
+      setDrawerOpen(false);
+      setError(null);
+    } catch (err) {
+      setError(
+        err instanceof Error ? err.message : 'ไม่สามารถบันทึกวัตถุดิบได้'
+      );
+    }
   };
 
   return (
@@ -287,7 +298,7 @@ export function IngredientsTab({
 
             <form
               className="drawer-panel__form"
-              onSubmit={handleSubmit}
+              onSubmit={(e) => void handleSubmit(e)}
               noValidate
             >
               <div className="drawer-panel__body">
@@ -385,7 +396,7 @@ export function IngredientsTab({
                   >
                     ยกเลิก
                   </button>
-                  <button type="submit" className="btn btn--primary">
+                  <button type="submit" className="btn btn--success">
                     บันทึก
                   </button>
                 </div>

@@ -1,15 +1,25 @@
 import {
   BadRequestException,
+  ConflictException,
   Injectable,
   NotFoundException,
 } from '@nestjs/common';
 import { PrismaService } from '../prisma/prisma.service.js';
 
+function isUniqueConstraintError(err: unknown): boolean {
+  return (
+    typeof err === 'object' &&
+    err !== null &&
+    'code' in err &&
+    (err as { code?: unknown }).code === 'P2002'
+  );
+}
+
 export interface SaveIngredientInput {
   name: string;
   unit?: string;
   unitCost?: number;
-  stockQty?: number;
+  stockQty?: number | null;
   isActive?: boolean;
 }
 
@@ -36,15 +46,37 @@ export class IngredientsService {
     const name = input.name?.trim();
     if (!name) throw new BadRequestException('กรุณากรอกชื่อวัตถุดิบ');
 
-    await this.prisma.ingredient.create({
-      data: {
-        name,
-        unit: input.unit || 'g',
-        unitCost: input.unitCost ?? 0,
-        stockQty: input.stockQty ?? 0,
-        isActive: input.isActive ?? true,
-      },
-    });
+    const unitCost = input.unitCost ?? 0;
+    if (typeof unitCost !== 'number' || !Number.isFinite(unitCost) || unitCost < 0) {
+      throw new BadRequestException('ต้นทุนต่อหน่วยต้องไม่ติดลบ');
+    }
+
+    const stockQty = input.stockQty ?? 0;
+    if (typeof stockQty !== 'number' || !Number.isFinite(stockQty) || stockQty < 0) {
+      throw new BadRequestException('จำนวนสต็อกต้องไม่ติดลบ');
+    }
+
+    const duplicate = await this.prisma.ingredient.findUnique({ where: { name } });
+    if (duplicate) {
+      throw new ConflictException(`มีวัตถุดิบชื่อ "${name}" อยู่แล้ว`);
+    }
+
+    try {
+      await this.prisma.ingredient.create({
+        data: {
+          name,
+          unit: input.unit || 'g',
+          unitCost,
+          stockQty,
+          isActive: input.isActive ?? true,
+        },
+      });
+    } catch (err) {
+      if (isUniqueConstraintError(err)) {
+        throw new ConflictException(`มีวัตถุดิบชื่อ "${name}" อยู่แล้ว`);
+      }
+      throw err;
+    }
 
     return this.findAll();
   }
@@ -53,16 +85,58 @@ export class IngredientsService {
     const current = await this.prisma.ingredient.findUnique({ where: { id } });
     if (!current) throw new NotFoundException('ไม่พบวัตถุดิบ');
 
-    await this.prisma.ingredient.update({
-      where: { id },
-      data: {
-        name: input.name !== undefined ? input.name.trim() : current.name,
-        unit: input.unit ?? current.unit,
-        unitCost: input.unitCost ?? current.unitCost,
-        stockQty: input.stockQty ?? current.stockQty,
-        isActive: input.isActive ?? current.isActive,
-      },
-    });
+    const nextName = input.name !== undefined ? input.name.trim() : current.name;
+    if (!nextName) throw new BadRequestException('กรุณากรอกชื่อวัตถุดิบ');
+
+    if (input.unitCost !== undefined) {
+      if (
+        typeof input.unitCost !== 'number' ||
+        !Number.isFinite(input.unitCost) ||
+        input.unitCost < 0
+      ) {
+        throw new BadRequestException('ต้นทุนต่อหน่วยต้องไม่ติดลบ');
+      }
+    }
+
+    if (input.stockQty !== undefined && input.stockQty !== null) {
+      if (
+        typeof input.stockQty !== 'number' ||
+        !Number.isFinite(input.stockQty) ||
+        input.stockQty < 0
+      ) {
+        throw new BadRequestException('จำนวนสต็อกต้องไม่ติดลบ');
+      }
+    }
+
+    if (nextName !== current.name) {
+      const duplicate = await this.prisma.ingredient.findUnique({
+        where: { name: nextName },
+      });
+      if (duplicate && duplicate.id !== id) {
+        throw new ConflictException(`มีวัตถุดิบชื่อ "${nextName}" อยู่แล้ว`);
+      }
+    }
+
+    try {
+      await this.prisma.ingredient.update({
+        where: { id },
+        data: {
+          name: nextName,
+          unit: input.unit ?? current.unit,
+          unitCost: input.unitCost ?? current.unitCost,
+          stockQty:
+            input.stockQty !== undefined && input.stockQty !== null
+              ? input.stockQty
+              : current.stockQty,
+          isActive: input.isActive ?? current.isActive,
+        },
+      });
+    } catch (err) {
+      if (isUniqueConstraintError(err)) {
+        throw new ConflictException(`มีวัตถุดิบชื่อ "${nextName}" อยู่แล้ว`);
+      }
+      throw err;
+    }
 
     return this.findAll();
   }
@@ -92,20 +166,31 @@ export class IngredientsService {
     for (const raw of items) {
       const name = raw.name?.trim();
       const unitCost = Number(raw.unitCost ?? 0);
-      const stockQty = Number(raw.stockQty ?? 0);
-      if (!name || Number.isNaN(unitCost) || unitCost < 0) {
+      const hasStock = raw.stockQty !== undefined && raw.stockQty !== null;
+      const parsedStock = hasStock ? Number(raw.stockQty) : undefined;
+      if (
+        !name ||
+        !Number.isFinite(unitCost) ||
+        unitCost < 0 ||
+        (hasStock && (!Number.isFinite(parsedStock) || (parsedStock ?? -1) < 0))
+      ) {
         skipped++;
         continue;
       }
 
       const unit = raw.unit?.trim() || 'g';
-      const safeStock = Number.isNaN(stockQty) || stockQty < 0 ? 0 : stockQty;
       const existingId = existingByName.get(name);
 
       if (existingId) {
+        // Only update stockQty when the imported file explicitly provides a stock value.
         await this.prisma.ingredient.update({
           where: { id: existingId },
-          data: { unit, unitCost, stockQty: safeStock, isActive: true },
+          data: {
+            unit,
+            unitCost,
+            ...(hasStock ? { stockQty: parsedStock as number } : {}),
+            isActive: true,
+          },
         });
         updated++;
       } else {
@@ -114,7 +199,7 @@ export class IngredientsService {
             name,
             unit,
             unitCost,
-            stockQty: safeStock,
+            stockQty: hasStock ? (parsedStock as number) : 0,
             isActive: true,
           },
         });

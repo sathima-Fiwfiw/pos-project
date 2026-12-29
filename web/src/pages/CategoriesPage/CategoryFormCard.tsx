@@ -147,7 +147,7 @@ export function CategoryFormCard({
             <button type="button" className="btn btn--secondary" onClick={onClose}>
               ยกเลิก
             </button>
-            <button type="submit" className="btn btn--primary">
+            <button type="submit" className="btn btn--success">
               บันทึก
             </button>
           </div>

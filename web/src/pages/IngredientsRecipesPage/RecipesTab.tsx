@@ -417,7 +417,7 @@ export function RecipesTab({
             </button>
             <button
               type="button"
-              className="btn btn--primary"
+              className="btn btn--success"
               onClick={() => onSaveRecipeItems(activeRecipe.id, draftItems)}
             >
               บันทึกสูตรอาหาร

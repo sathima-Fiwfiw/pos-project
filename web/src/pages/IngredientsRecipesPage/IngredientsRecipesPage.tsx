@@ -88,19 +88,15 @@ export function IngredientsRecipesPage({
     ingredient: Ingredient,
     isNew: boolean
   ) => {
-    try {
-      const updated = isNew
-        ? await api.post<Ingredient[]>('/ingredients', ingredient)
-        : await api.patch<Ingredient[]>(`/ingredients/${ingredient.id}`, ingredient);
-      setIngredients(updated);
-      showToast(
-        isNew
-          ? `เพิ่มวัตถุดิบ "${ingredient.name}" ลงฐานข้อมูลแล้ว`
-          : `บันทึกวัตถุดิบ "${ingredient.name}" แล้ว`
-      );
-    } catch {
-      showToast('ไม่สามารถบันทึกวัตถุดิบได้');
-    }
+    const updated = isNew
+      ? await api.post<Ingredient[]>('/ingredients', ingredient)
+      : await api.patch<Ingredient[]>(`/ingredients/${ingredient.id}`, ingredient);
+    setIngredients(updated);
+    showToast(
+      isNew
+        ? `เพิ่มวัตถุดิบ "${ingredient.name}" ลงฐานข้อมูลแล้ว`
+        : `บันทึกวัตถุดิบ "${ingredient.name}" แล้ว`
+    );
   };
 
   const handleDeleteIngredient = async (ingredient: Ingredient) => {
@@ -213,7 +209,7 @@ export function IngredientsRecipesPage({
         <IngredientsTab
           ingredients={ingredients}
           recipes={recipes}
-          onSaveIngredient={(ing, isNew) => void handleSaveIngredient(ing, isNew)}
+          onSaveIngredient={handleSaveIngredient}
           onDeleteIngredient={handleDeleteIngredient}
           onImportIngredients={handleImportIngredients}
         />

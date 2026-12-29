@@ -4,15 +4,15 @@ export interface ImportedProductRow {
   name: string;
   sku?: string;
   category?: string;
-  price: number;
-  isAvailable: boolean;
+  price?: number;
+  isAvailable?: boolean;
 }
 
 export interface ImportedIngredientRow {
   name: string;
   unit: string;
   unitCost: number;
-  stockQty: number;
+  stockQty?: number;
 }
 
 export interface ImportedRecipeIngredient {
@@ -266,9 +266,9 @@ export function parseProductsSheet(
     version: string;
     sku?: string;
     category?: string;
-    price: number;
+    price?: number;
     hasPrice: boolean;
-    isAvailable: boolean;
+    isAvailable?: boolean;
     statusText: string;
   }
 
@@ -318,18 +318,28 @@ export function parseProductsSheet(
     const price = !Number.isNaN(overrideNum) ? overrideNum : mainNum;
     const hasPrice = !Number.isNaN(price) && price >= 0;
 
-    let isAvailable = true;
+    let explicitAvailable: boolean | undefined;
     if (
       statusLower &&
       (statusLower.includes('ยังไม่เปิดขาย') ||
         statusLower.startsWith('ปิด') ||
         ['false', '0', 'no', 'n', 'ไม่'].includes(statusLower))
     ) {
-      isAvailable = false;
+      explicitAvailable = false;
+    } else if (
+      statusLower &&
+      (statusLower.includes('ใช้งาน') ||
+        statusLower.startsWith('เปิด') ||
+        ['true', '1', 'yes', 'y', 'ใช่'].includes(statusLower))
+    ) {
+      explicitAvailable = true;
     }
-    if (!hasPrice) {
-      isAvailable = false;
-    }
+
+    const isAvailable = hasPrice
+      ? (explicitAvailable ?? true)
+      : explicitAvailable === false
+        ? false
+        : undefined;
 
     collected.push({
       rowNumber: r + 1,
@@ -337,7 +347,7 @@ export function parseProductsSheet(
       version,
       sku: sku || undefined,
       category: rawCategory || currentSectionCategory || undefined,
-      price: hasPrice ? Math.round(price * 100) / 100 : 0,
+      price: hasPrice ? Math.round(price * 100) / 100 : undefined,
       hasPrice,
       isAvailable,
       statusText,
@@ -362,7 +372,7 @@ export function parseProductsSheet(
 
     let note: string | undefined;
     if (!item.hasPrice) {
-      note = 'ยังไม่ระบุราคา (นำเข้า ฿0 · ปิดขาย)';
+      note = 'ยังไม่ระบุราคา (เมนูใหม่ ฿0 · ปิดขาย / เมนูเดิมคงไว้)';
     }
 
     return {
@@ -472,7 +482,7 @@ export function parseIngredientsSheet(
     name: string;
     unit: string;
     unitCost: number;
-    stockQty: number;
+    stockQty?: number;
     error?: string;
   }
 
@@ -512,7 +522,8 @@ export function parseIngredientsSheet(
     }
 
     const rawStock = idxStock >= 0 ? toStringValue(row[idxStock]) : '';
-    const stockQty = rawStock === '' ? 0 : toNumberValue(row[idxStock]);
+    const hasStock = rawStock !== '';
+    const stockQty = hasStock ? toNumberValue(row[idxStock]) : undefined;
 
     // Skip stray note lines that have no unit and no numeric cost at all
     if (!rawUnit && Number.isNaN(unitCost)) {
@@ -523,7 +534,7 @@ export function parseIngredientsSheet(
     if (Number.isNaN(unitCost) || unitCost < 0) {
       errors.push('ต้นทุนไม่ถูกต้อง');
     }
-    if (Number.isNaN(stockQty) || stockQty < 0) {
+    if (hasStock && (Number.isNaN(stockQty) || (stockQty ?? -1) < 0)) {
       errors.push('สต็อกไม่ถูกต้อง');
     }
 
@@ -534,7 +545,7 @@ export function parseIngredientsSheet(
       unitCost: Number.isNaN(unitCost)
         ? 0
         : Math.round(unitCost * 10000) / 10000,
-      stockQty: Number.isNaN(stockQty) ? 0 : stockQty,
+      stockQty: hasStock && !Number.isNaN(stockQty) ? stockQty : undefined,
       error: errors.length > 0 ? errors.join(', ') : undefined,
     });
   }

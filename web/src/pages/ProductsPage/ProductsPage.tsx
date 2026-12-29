@@ -45,13 +45,21 @@ const PRODUCT_EXCEL_COLUMNS: ExcelColumn<ImportedProductRow>[] = [
     key: 'price',
     label: 'ราคาขาย',
     align: 'right',
-    render: (r) => `฿${r.price.toLocaleString()}`,
+    render: (r) =>
+      r.price !== undefined ? `฿${r.price.toLocaleString()}` : 'คงเดิม / ฿0',
   },
   {
     key: 'isAvailable',
     label: 'เปิดขาย',
     align: 'center',
-    render: (r) => (r.isAvailable ? 'เปิด' : 'ปิด'),
+    render: (r) =>
+      r.isAvailable === undefined
+        ? r.price === undefined
+          ? 'คงเดิม / ปิด'
+          : 'เปิด'
+        : r.isAvailable
+          ? 'เปิด'
+          : 'ปิด',
   },
 ];
 

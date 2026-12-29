@@ -11,6 +11,7 @@ const fakeModel = () => ({
   findUnique: vi.fn().mockResolvedValue(null),
   create: vi.fn().mockImplementation(async ({ data }) => ({ id: 'new', ...data })),
   update: vi.fn().mockImplementation(async ({ where, data }) => ({ ...where, ...data })),
+  updateMany: vi.fn().mockResolvedValue({ count: 1 }),
   delete: vi.fn(),
   deleteMany: vi.fn(),
   createMany: vi.fn(),
@@ -21,6 +22,9 @@ const fakePrisma = () => ({
   product: fakeModel(),
   ingredient: fakeModel(),
   recipeItem: fakeModel(),
+  posRegister: fakeModel(),
+  branch: fakeModel(),
+  user: fakeModel(),
   $transaction: vi.fn((ops: Promise<unknown>[]) => Promise.all(ops)),
 });
 
@@ -180,5 +184,330 @@ describe('POS API (e2e)', () => {
       .post('/uploads/product-image')
       .send({ dataUrl: 'data:image/gif;base64,R0lGODlh' })
       .expect(400);
+  });
+
+  it('POST /uploads/product-image rejects an empty payload', () => {
+    return http().post('/uploads/product-image').send({ dataUrl: '' }).expect(400);
+  });
+
+  it('PATCH /products/:id toggles availability and returns 404 when missing', async () => {
+    await http().patch('/products/missing').send({ isAvailable: false }).expect(404);
+
+    prisma.product.findUnique.mockResolvedValueOnce({
+      id: 'p1',
+      sku: 'DRK-001',
+      name: 'ชาไทย',
+      price: 55,
+      isAvailable: true,
+      categoryId: null,
+      imageUrl: null,
+    });
+
+    await http().patch('/products/p1').send({ isAvailable: false }).expect(200);
+
+    expect(prisma.product.update).toHaveBeenCalledWith(
+      expect.objectContaining({
+        where: { id: 'p1' },
+        data: expect.objectContaining({
+          isAvailable: false,
+          stockMode: 'ปิดขายชั่วคราว',
+        }),
+      }),
+    );
+  });
+
+  it('DELETE /products/:id returns 404 for an unknown id', async () => {
+    await http().delete('/products/nope').expect(404);
+    expect(prisma.product.delete).not.toHaveBeenCalled();
+  });
+
+  it('POST /ingredients creates valid ingredient and rejects blank name', async () => {
+    await http().post('/ingredients').send({ name: '   ' }).expect(400);
+    expect(prisma.ingredient.create).not.toHaveBeenCalled();
+
+    await http()
+      .post('/ingredients')
+      .send({ name: 'น้ำปลา', unit: 'ml', unitCost: 0.055, stockQty: 1000 })
+      .expect(201);
+
+    expect(prisma.ingredient.create).toHaveBeenCalledWith({
+      data: {
+        name: 'น้ำปลา',
+        unit: 'ml',
+        unitCost: 0.055,
+        stockQty: 1000,
+        isActive: true,
+      },
+    });
+  });
+
+  it('PATCH /ingredients/:id updates cost and returns 404 when missing', async () => {
+    await http().patch('/ingredients/missing').send({ unitCost: 1.5 }).expect(404);
+
+    prisma.ingredient.findUnique.mockResolvedValueOnce({
+      id: 'i1',
+      name: 'เกลือป่น',
+      unit: 'g',
+      unitCost: 0.01,
+      stockQty: 500,
+      isActive: true,
+    });
+
+    await http().patch('/ingredients/i1').send({ unitCost: 0.0112 }).expect(200);
+
+    expect(prisma.ingredient.update).toHaveBeenCalledWith({
+      where: { id: 'i1' },
+      data: expect.objectContaining({ unitCost: 0.0112 }),
+    });
+  });
+
+  it('DELETE /ingredients/:id removes ingredient and returns 404 when missing', async () => {
+    await http().delete('/ingredients/missing').expect(404);
+    expect(prisma.ingredient.delete).not.toHaveBeenCalled();
+
+    prisma.ingredient.findUnique.mockResolvedValueOnce({ id: 'i1', name: 'พริกป่น' });
+    await http().delete('/ingredients/i1').expect(200);
+    expect(prisma.ingredient.delete).toHaveBeenCalledWith({ where: { id: 'i1' } });
+  });
+
+  it('POST /ingredients/import creates new, updates existing, and skips invalid rows', async () => {
+    prisma.ingredient.findMany.mockResolvedValueOnce([{ id: 'i1', name: 'ข้าวสวย' }]);
+
+    const { body } = await http()
+      .post('/ingredients/import')
+      .send({
+        items: [
+          { name: ' ', unitCost: 1 },
+          { name: 'ติดลบ', unitCost: -2 },
+          { name: 'ข้าวสวย', unit: 'g', unitCost: 0.04, stockQty: 2000 },
+          { name: 'กระเทียม', unit: 'g', unitCost: 0.12, stockQty: 500 },
+        ],
+      })
+      .expect(201);
+
+    expect(body).toMatchObject({ created: 1, updated: 1, skipped: 2 });
+    expect(prisma.ingredient.update).toHaveBeenCalledWith(
+      expect.objectContaining({ where: { id: 'i1' } }),
+    );
+    expect(prisma.ingredient.create).toHaveBeenCalledWith(
+      expect.objectContaining({
+        data: expect.objectContaining({ name: 'กระเทียม', unitCost: 0.12 }),
+      }),
+    );
+  });
+
+  it('PUT /recipes/:productId replaces items and returns 404 for unknown product', async () => {
+    await http().put('/recipes/missing').send({ items: [] }).expect(404);
+
+    prisma.product.findUnique.mockResolvedValueOnce({ id: 'p1', name: 'ชาไทย' });
+    await http()
+      .put('/recipes/p1')
+      .send({
+        items: [
+          { ingredientId: 'i1', quantity: 15 },
+          { ingredientId: 'i2', quantity: -5 },
+        ],
+      })
+      .expect(200);
+
+    expect(prisma.recipeItem.deleteMany).toHaveBeenCalledWith({ where: { productId: 'p1' } });
+    expect(prisma.recipeItem.createMany).toHaveBeenCalledWith({
+      data: [{ productId: 'p1', ingredientId: 'i1', quantity: 15 }],
+    });
+  });
+
+  it('POST /pos-registers creates a register and PUT /pos-registers validates and saves snapshots', async () => {
+    const regId = '11111111-2222-3333-4444-555555555555';
+    prisma.posRegister.create.mockResolvedValueOnce({ id: regId });
+
+    const created = await http().post('/pos-registers').expect(201);
+    expect(created.body).toEqual({ id: regId });
+
+    // Missing/bad Authorization header -> 404
+    await http().put('/pos-registers').send({}).expect(404);
+
+    // Invalid body -> 400
+    await http()
+      .put('/pos-registers')
+      .set('Authorization', `Bearer ${regId}`)
+      .send({ book: 'bad', sales: [] })
+      .expect(400);
+
+    // Unknown register id (0 rows updated) -> 404
+    prisma.posRegister.updateMany.mockResolvedValueOnce({ count: 0 });
+    await http()
+      .put('/pos-registers')
+      .set('Authorization', `Bearer ${regId}`)
+      .send({ book: { table: '1', bills: {} }, sales: [] })
+      .expect(404);
+
+    // Valid snapshot -> 204
+    prisma.posRegister.updateMany.mockResolvedValueOnce({ count: 1 });
+    await http()
+      .put('/pos-registers')
+      .set('Authorization', `Bearer ${regId}`)
+      .send({
+        book: { table: '1', bills: {} },
+        sales: [{ id: 'sale-1', total: 120 }],
+      })
+      .expect(204);
+  });
+
+  it('GET /account/overview returns formatted branches and users', async () => {
+    prisma.branch.findMany.mockResolvedValueOnce([
+      {
+        id: 'b1',
+        code: 'HQ',
+        name: 'สาขาหลัก',
+        terminalInfo: '2 เครื่อง',
+        status: 'active',
+        _count: { users: 3 },
+      },
+    ]);
+    prisma.user.findMany.mockResolvedValueOnce([
+      {
+        id: 'u1',
+        initials: 'กข',
+        avatarBg: '#FFF7ED',
+        avatarColor: '#EA580C',
+        name: 'สมชาย',
+        meta: 'สาขาหลัก',
+        role: { label: 'Owner', badgeBg: '#FEF3C7', badgeColor: '#92400E' },
+      },
+    ]);
+
+    const { body } = await http().get('/account/overview').expect(200);
+    expect(body.branches[0]).toMatchObject({ code: 'HQ', staffCount: 3, status: 'active' });
+    expect(body.users[0]).toMatchObject({ name: 'สมชาย', roleLabel: 'Owner' });
+  });
+
+  it('POST /ingredients/import preserves existing stockQty when blank in Excel', async () => {
+    prisma.ingredient.findMany.mockResolvedValueOnce([{ id: 'i1', name: 'ข้าวสวย' }]);
+
+    await http()
+      .post('/ingredients/import')
+      .send({
+        items: [
+          { name: 'ข้าวสวย', unit: 'g', unitCost: 0.055 },
+          { name: 'เกลือป่น', unit: 'g', unitCost: 0.0112 },
+        ],
+      })
+      .expect(201);
+
+    const updateArgs = prisma.ingredient.update.mock.calls[0][0];
+    expect(updateArgs.where).toEqual({ id: 'i1' });
+    expect(updateArgs.data).not.toHaveProperty('stockQty');
+    expect(prisma.ingredient.create).toHaveBeenCalledWith(
+      expect.objectContaining({
+        data: expect.objectContaining({ name: 'เกลือป่น', stockQty: 0 }),
+      }),
+    );
+  });
+
+  it('POST /products/import preserves existing price & availability when blank, sets new unpriced items to 0 & unavailable', async () => {
+    prisma.product.findMany.mockResolvedValueOnce([
+      {
+        id: 'p1',
+        sku: 'NDL-001',
+        name: 'ข้าวผัดหมู',
+        price: 65,
+        isAvailable: true,
+        stockMode: 'ขายหน้าร้าน',
+        categoryId: 'cat-1',
+      },
+    ]);
+    prisma.product.update.mockResolvedValueOnce({
+      id: 'p1',
+      sku: 'NDL-001',
+      name: 'ข้าวผัดหมู',
+    });
+
+    await http()
+      .post('/products/import')
+      .send({
+        items: [
+          { name: 'ข้าวผัดหมู' },
+          { name: 'เมนูใหม่ยังไม่ใส่ราคา' },
+        ],
+      })
+      .expect(201);
+
+    expect(prisma.product.update).toHaveBeenCalledWith(
+      expect.objectContaining({
+        where: { id: 'p1' },
+        data: expect.objectContaining({
+          price: 65,
+          isAvailable: true,
+          categoryId: 'cat-1',
+        }),
+      }),
+    );
+    expect(prisma.product.create).toHaveBeenCalledWith(
+      expect.objectContaining({
+        data: expect.objectContaining({
+          name: 'เมนูใหม่ยังไม่ใส่ราคา',
+          price: 0,
+          isAvailable: false,
+          stockMode: 'ปิดขายชั่วคราว',
+        }),
+      }),
+    );
+  });
+
+  it('returns 409 Conflict with Thai message on duplicate category name, product SKU, or ingredient name', async () => {
+    prisma.category.findUnique.mockResolvedValueOnce({ id: 'c1', name: 'เครื่องดื่ม' });
+    const catRes = await http()
+      .post('/categories')
+      .send({ name: 'เครื่องดื่ม' })
+      .expect(409);
+    expect(catRes.body.message).toContain('เครื่องดื่ม');
+
+    prisma.product.findUnique.mockResolvedValueOnce({ id: 'p1', sku: 'DRK-001' });
+    const prodRes = await http()
+      .post('/products')
+      .send({ name: 'ชาใหม่', sku: 'drk-001', price: 50, category: 'เครื่องดื่ม' })
+      .expect(409);
+    expect(prodRes.body.message).toContain('DRK-001');
+
+    prisma.ingredient.findUnique.mockResolvedValueOnce({ id: 'i1', name: 'น้ำปลา' });
+    const ingRes = await http()
+      .post('/ingredients')
+      .send({ name: 'น้ำปลา', unit: 'ml', unitCost: 0.05 })
+      .expect(409);
+    expect(ingRes.body.message).toContain('น้ำปลา');
+  });
+
+  it('rejects negative price, unitCost, and stockQty on update/create with 400', async () => {
+    prisma.product.findUnique.mockResolvedValueOnce({
+      id: 'p1',
+      sku: 'DRK-001',
+      name: 'ชาไทย',
+      price: 55,
+      isAvailable: true,
+      categoryId: null,
+      imageUrl: null,
+    });
+    await http().patch('/products/p1').send({ price: -1 }).expect(400);
+    expect(prisma.product.update).not.toHaveBeenCalled();
+
+    await http()
+      .post('/ingredients')
+      .send({ name: 'น้ำตาล', unitCost: -1, stockQty: 10 })
+      .expect(400);
+    await http()
+      .post('/ingredients')
+      .send({ name: 'น้ำตาล', unitCost: 1, stockQty: -5 })
+      .expect(400);
+
+    prisma.ingredient.findUnique.mockResolvedValueOnce({
+      id: 'i1',
+      name: 'น้ำตาล',
+      unit: 'g',
+      unitCost: 0.03,
+      stockQty: 500,
+      isActive: true,
+    });
+    await http().patch('/ingredients/i1').send({ stockQty: -1 }).expect(400);
+    expect(prisma.ingredient.update).not.toHaveBeenCalled();
   });
 });
