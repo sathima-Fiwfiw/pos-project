@@ -1,5 +1,4 @@
 import { useCallback, useEffect, useState } from 'react';
-import { InfoCircleIcon } from '../../components/Icons';
 import { api } from '../../lib/api';
 import {
   BRANCH_LIST,
@@ -41,23 +40,8 @@ export function AccountBranchPage({ focusMode }: AccountBranchPageProps) {
     void fetchOverview();
   }, [fetchOverview]);
 
-  const selectedNode =
-    HIERARCHY_NODES.find((n) => n.id === selectedNodeId) ?? HIERARCHY_NODES[0];
-
-  const activeBranches = branches.filter((b) => b.status === 'active').length;
-  const setupBranches = branches.length - activeBranches;
-
   return (
     <div className="account-page">
-      {/* Sprint 1 Notice Banner */}
-      <div className="notice-banner" role="note">
-        <InfoCircleIcon size={16} className="notice-banner__icon" />
-        <span>
-          ภาพรวมสถาปัตยกรรมสำหรับ Sprint 1 — รายละเอียดสิทธิ์ (RBAC) และ Audit Log
-          จะพัฒนาใน Sprint 2
-        </span>
-      </div>
-
       {/* Hierarchy Diagram Card */}
       <section
         className="card hierarchy-card"
@@ -65,9 +49,8 @@ export function AccountBranchPage({ focusMode }: AccountBranchPageProps) {
       >
         <div className="hierarchy-card__header">
           <h2 className="hierarchy-card__title">
-            แผนผังโครงสร้างบัญชีและสิทธิ์ (1 Owner → M Branches → M Users → 1 Role → M Permissions)
+            แผนผังโครงสร้างบัญชีและสิทธิ์
           </h2>
-          <span className="model-pill">Multi-Branch Model</span>
         </div>
 
         <div className="hierarchy-flow">
@@ -86,12 +69,6 @@ export function AccountBranchPage({ focusMode }: AccountBranchPageProps) {
                     .filter(Boolean)
                     .join(' ')}
                 >
-                  <span
-                    className="hierarchy-box__eyebrow"
-                    style={{ color: node.eyebrowColor }}
-                  >
-                    {node.eyebrow}
-                  </span>
                   <strong className="hierarchy-box__title">{node.title}</strong>
                   <span
                     className="hierarchy-box__subtitle"
@@ -101,7 +78,6 @@ export function AccountBranchPage({ focusMode }: AccountBranchPageProps) {
                   >
                     {node.subtitle}
                   </span>
-                  <span className="hierarchy-box__caption">{node.caption}</span>
                 </button>
 
                 {node.relationToNext && (
@@ -125,10 +101,6 @@ export function AccountBranchPage({ focusMode }: AccountBranchPageProps) {
             );
           })}
         </div>
-
-        <div className="hierarchy-detail-bar">
-          <strong>{selectedNode.title}:</strong> {selectedNode.detail}
-        </div>
       </section>
 
       {/* Bottom 2-Column Split: Branches + Users */}
@@ -136,11 +108,8 @@ export function AccountBranchPage({ focusMode }: AccountBranchPageProps) {
         <section className="card list-card" aria-label="สาขาในเครือ">
           <div className="list-card__header">
             <h2 className="list-card__title">
-              สาขาในเครือ (Branches — {branches.length})
+              สาขาในเครือ ({branches.length})
             </h2>
-            <span className="list-card__meta">
-              Active {activeBranches} • Setup {setupBranches}
-            </span>
           </div>
 
           <ul className="entity-list" role="list">
@@ -148,10 +117,6 @@ export function AccountBranchPage({ focusMode }: AccountBranchPageProps) {
               <li key={branch.id} className="entity-row">
                 <div className="entity-row__info">
                   <span className="entity-row__name">{branch.name}</span>
-                  <span className="entity-row__sub">
-                    {branch.code} • {branch.staffCount} พนักงาน •{' '}
-                    {branch.terminalInfo}
-                  </span>
                 </div>
                 <span
                   className={`pill ${
@@ -166,16 +131,11 @@ export function AccountBranchPage({ focusMode }: AccountBranchPageProps) {
               </li>
             ))}
           </ul>
-
-          <div className="list-card__footer">
-            เมนูและราคาซิงก์จากส่วนกลางไปยังทุกสาขาที่เปิดใช้งาน
-          </div>
         </section>
 
         <section className="card list-card" aria-label="พนักงานและบทบาท">
           <div className="list-card__header">
             <h2 className="list-card__title">พนักงาน ({users.length} คน)</h2>
-            <span className="sprint-pill">Sprint 2 Detail</span>
           </div>
 
           <ul className="entity-list" role="list">
@@ -194,7 +154,6 @@ export function AccountBranchPage({ focusMode }: AccountBranchPageProps) {
                   </div>
                   <div className="entity-row__info">
                     <span className="entity-row__name">{user.name}</span>
-                    <span className="entity-row__sub">{user.meta}</span>
                   </div>
                 </div>
 
@@ -210,20 +169,13 @@ export function AccountBranchPage({ focusMode }: AccountBranchPageProps) {
               </li>
             ))}
           </ul>
-
-          <div className="list-card__footer">
-            สิทธิ์ย่อย RBAC รายเมนูและ Audit Log จะเปิดให้ตั้งค่าใน Sprint 2
-          </div>
         </section>
       </div>
 
       {focusMode === 'roles' && (
         <section className="card rbac-card" aria-label="ตารางตัวอย่างสิทธิ์ RBAC">
           <div className="list-card__header">
-            <h2 className="list-card__title">
-              ตัวอย่างตารางสิทธิ์ตามบทบาท (RBAC Matrix Preview)
-            </h2>
-            <span className="sprint-pill">Read-only · Sprint 2</span>
+            <h2 className="list-card__title">ตารางสิทธิ์ตามบทบาท</h2>
           </div>
 
           <div className="categories-table-wrap">

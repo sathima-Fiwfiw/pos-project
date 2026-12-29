@@ -1,11 +1,16 @@
 export type Line = {
-  productId: string;
+  productId: number;
   name: string;
   price: number;
   qty: number;
   detail: string;
   options: string[];
   note: string;
+  remoteId?: string;
+  basePrice?: number;
+  imageUrl?: string | null;
+  categoryName?: string;
+  iconId?: number;
 };
 export type Order = {
   id: string;

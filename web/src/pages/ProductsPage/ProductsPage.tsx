@@ -9,8 +9,19 @@ import {
   PlusIcon,
   SearchIcon,
   TagIcon,
+  UploadIcon,
 } from '../../components/Icons';
+import {
+  ExcelImportModal,
+  type ExcelColumn,
+} from '../../components/ExcelImportModal/ExcelImportModal';
 import { api } from '../../lib/api';
+import {
+  downloadProductsTemplate,
+  parseProductsSheet,
+  pickDefaultProductSheet,
+  type ImportedProductRow,
+} from '../../lib/excel';
 import type { Category } from '../../types/category';
 import {
   PRODUCT_CATEGORY_STYLES,
@@ -25,6 +36,24 @@ interface ProductsPageProps {
 }
 
 const MAX_IMAGE_BYTES = 5 * 1024 * 1024;
+
+const PRODUCT_EXCEL_COLUMNS: ExcelColumn<ImportedProductRow>[] = [
+  { key: 'name', label: 'ชื่อสินค้า', render: (r) => r.name || '—' },
+  { key: 'sku', label: 'รหัส SKU', render: (r) => r.sku || 'อัตโนมัติ' },
+  { key: 'category', label: 'หมวดหมู่', render: (r) => r.category || 'ค่าเริ่มต้น' },
+  {
+    key: 'price',
+    label: 'ราคาขาย',
+    align: 'right',
+    render: (r) => `฿${r.price.toLocaleString()}`,
+  },
+  {
+    key: 'isAvailable',
+    label: 'เปิดขาย',
+    align: 'center',
+    render: (r) => (r.isAvailable ? 'เปิด' : 'ปิด'),
+  },
+];
 
 function toProductForm(product: Product): ProductFormValues {
   return {
@@ -63,6 +92,7 @@ export function ProductsPage({
   const [isDraggingImage, setIsDraggingImage] = useState(false);
   const [uploadingImage, setUploadingImage] = useState(false);
   const [deleteTarget, setDeleteTarget] = useState<Product | null>(null);
+  const [importOpen, setImportOpen] = useState(false);
   const [page, setPage] = useState(1);
   const [toastMessage, setToastMessage] = useState<string | null>(null);
   const fileInputRef = useRef<HTMLInputElement>(null);
@@ -222,6 +252,23 @@ export function ProductsPage({
     } catch {
       void fetchAll();
     }
+  };
+
+  const handleImportProducts = async (items: ImportedProductRow[]) => {
+    const res = await api.post<{
+      created: number;
+      updated: number;
+      skipped: number;
+      products: Product[];
+    }>('/products/import', { items });
+    setProducts(res.products);
+    const catData = await api.get<Category[]>('/categories');
+    setCategoryNames(catData.map((c) => c.name));
+    setPage(1);
+    const parts: string[] = [];
+    if (res.created > 0) parts.push(`เพิ่มใหม่ ${res.created}`);
+    if (res.updated > 0) parts.push(`อัปเดต ${res.updated}`);
+    showToast(`นำเข้าเมนูสำเร็จ (${parts.join(', ') || '0'} รายการ)`);
   };
 
   const handleConfirmDelete = async () => {
@@ -400,14 +447,24 @@ export function ProductsPage({
           </select>
         </div>
 
-        <button
-          type="button"
-          className="btn btn--primary"
-          onClick={handleStartCreate}
-        >
-          <PlusIcon size={16} />
-          <span>เพิ่มสินค้า</span>
-        </button>
+        <div className="toolbar-actions">
+          <button
+            type="button"
+            className="btn btn--secondary"
+            onClick={() => setImportOpen(true)}
+          >
+            <UploadIcon size={16} />
+            <span>นำเข้า Excel</span>
+          </button>
+          <button
+            type="button"
+            className="btn btn--primary"
+            onClick={handleStartCreate}
+          >
+            <PlusIcon size={16} />
+            <span>เพิ่มสินค้า</span>
+          </button>
+        </div>
       </div>
 
       {/* Products Table */}
@@ -421,7 +478,7 @@ export function ProductsPage({
             <table className="products-table">
               <thead>
                 <tr>
-                  <th>สินค้า / รหัส SKU</th>
+                  <th>ชื่อสินค้า</th>
                   <th className="pcol-category">หมวดหมู่</th>
                   <th className="pcol-price">ราคาขาย</th>
                   <th className="pcol-sell">เปิดขาย</th>
@@ -473,9 +530,6 @@ export function ProductsPage({
                             <div className="product-cell__info">
                               <span className="product-cell__name">
                                 {product.name}
-                              </span>
-                              <span className="product-cell__meta">
-                                {product.sku} • {product.stockMode}
                               </span>
                             </div>
                           </div>
@@ -588,11 +642,6 @@ export function ProductsPage({
                     ? 'แก้ไขสินค้า'
                     : 'เพิ่มสินค้าใหม่'}
                 </h2>
-                <p className="drawer-panel__subtitle">
-                  {mode === 'edit' && editingProduct
-                    ? `${editingProduct.name} (${editingProduct.sku})`
-                    : 'กรอกรายละเอียดสินค้าและราคาขายหน้าร้าน'}
-                </p>
               </div>
               <button
                 type="button"
@@ -676,10 +725,7 @@ export function ProductsPage({
                       <span className="image-dropzone__title">
                         {uploadingImage
                           ? 'กำลังบันทึกรูปลงเครื่อง...'
-                          : 'คลิกเพื่ออัปโหลด หรือลากรูปมาวาง'}
-                      </span>
-                      <span className="image-dropzone__hint">
-                        PNG, JPG หรือ WebP (ไม่เกิน 5 MB)
+                          : 'คลิกเพื่ออัปโหลดรูป'}
                       </span>
                     </button>
                   )}
@@ -779,10 +825,10 @@ export function ProductsPage({
                   >
                     <div className="recipe-link-card__text">
                       <span className="recipe-link-card__title">
-                        จัดการสูตรอาหาร (Recipe)
+                        จัดการสูตรอาหาร
                       </span>
                       <span className="recipe-link-card__meta">
-                        ต้นทุน ฿{previewCost.toFixed(2)} • กำไรขั้นต้น{' '}
+                        ต้นทุน ฿{previewCost.toFixed(2)} • กำไร{' '}
                         {previewMargin.toFixed(1)}%
                       </span>
                     </div>
@@ -794,9 +840,6 @@ export function ProductsPage({
                   <div className="toggle-card__text">
                     <span className="toggle-card__title" id="product-sell-toggle">
                       เปิดขายบน Tablet POS
-                    </span>
-                    <span className="toggle-card__sub">
-                      แสดงสินค้านี้บนหน้าจอขายทันที
                     </span>
                   </div>
                   <button
@@ -889,6 +932,17 @@ export function ProductsPage({
           </div>
         </div>
       )}
+
+      <ExcelImportModal
+        isOpen={importOpen}
+        title="นำเข้าเมนูอาหารจาก Excel"
+        columns={PRODUCT_EXCEL_COLUMNS}
+        pickDefaultSheet={pickDefaultProductSheet}
+        parseSheet={parseProductsSheet}
+        onDownloadTemplate={downloadProductsTemplate}
+        onImport={handleImportProducts}
+        onClose={() => setImportOpen(false)}
+      />
 
       {toastMessage && (
         <div className="toast" role="status" aria-live="polite">

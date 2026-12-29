@@ -30,11 +30,6 @@ export function CategoryFormCard({
       ? `แก้ไขหมวดหมู่`
       : 'เพิ่มหมวดหมู่ใหม่';
 
-  const subtitle =
-    mode === 'edit' && editingCategory
-      ? `${editingCategory.name} • มีสินค้า ${editingCategory.productCount} รายการ`
-      : 'กำหนดชื่อ ลำดับ และสีป้ายสำหรับแสดงบน Tablet POS';
-
   return (
     <div
       className="drawer-backdrop"
@@ -49,7 +44,6 @@ export function CategoryFormCard({
             <h2 id="category-drawer-title" className="drawer-panel__title">
               {title}
             </h2>
-            <p className="drawer-panel__subtitle">{subtitle}</p>
           </div>
           <button
             type="button"
@@ -119,7 +113,6 @@ export function CategoryFormCard({
                     />
                   );
                 })}
-                <span className="swatch-hex">{values.badgeColor.toUpperCase()}</span>
               </div>
             </div>
 
@@ -127,9 +120,6 @@ export function CategoryFormCard({
               <div className="toggle-card__text">
                 <span className="toggle-card__title" id="tablet-toggle-label">
                   แสดงบนหน้าขาย Tablet POS
-                </span>
-                <span className="toggle-card__sub">
-                  เปิดให้พนักงานเห็นหมวดหมู่นี้บนเครื่องขาย
                 </span>
               </div>
               <button

@@ -15,6 +15,11 @@ export class IngredientsController {
     return this.ingredientsService.findAll();
   }
 
+  @Post('import')
+  importBulk(@Body() body: { items: SaveIngredientInput[] }) {
+    return this.ingredientsService.importBulk(body?.items ?? []);
+  }
+
   @Post()
   create(@Body() body: SaveIngredientInput) {
     return this.ingredientsService.create(body);

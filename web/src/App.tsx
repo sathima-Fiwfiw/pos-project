@@ -1,4 +1,4 @@
-import { useState } from 'react';
+import { useEffect, useState } from 'react';
 import { Sidebar } from './components/Sidebar/Sidebar';
 import { Topbar } from './components/Topbar/Topbar';
 import { AccountBranchPage } from './pages/AccountBranchPage/AccountBranchPage';
@@ -8,39 +8,83 @@ import { ProductsPage } from './pages/ProductsPage/ProductsPage';
 import { BRANCH_OPTIONS, type NavSectionId } from './types/category';
 import './App.css';
 
-const SECTION_META: Record<NavSectionId, { title: string; subtitle: string }> = {
-  categories: {
-    title: 'หมวดหมู่สินค้า',
-    subtitle: 'จัดกลุ่มเมนูและลำดับการแสดงผลบน Tablet POS',
-  },
-  products: {
-    title: 'รายการสินค้าและราคา',
-    subtitle: 'จัดการเมนู ราคาขาย รหัส SKU และสถานะเปิดขาย',
-  },
-  ingredients: {
-    title: 'วัตถุดิบและสูตรอาหาร',
-    subtitle: 'ฐานข้อมูลวัตถุดิบและสูตรตัดสต็อกต่อแก้ว/จาน',
-  },
-  recipes: {
-    title: 'วัตถุดิบและสูตรอาหาร',
-    subtitle: 'ฐานข้อมูลวัตถุดิบและสูตรตัดสต็อกต่อแก้ว/จาน',
-  },
-  branches: {
-    title: 'สาขาและพนักงาน',
-    subtitle: 'ภาพรวมเจ้าของร้าน สาขา พนักงาน และสิทธิ์',
-  },
-  roles: {
-    title: 'สิทธิ์และการตรวจสอบ',
-    subtitle: 'ภาพรวมบทบาทการทำงานและสิทธิ์การใช้งาน (Sprint 2)',
-  },
+const SECTION_META: Record<NavSectionId, { title: string }> = {
+  categories: { title: 'หมวดหมู่สินค้า' },
+  products: { title: 'รายการสินค้าและราคา' },
+  ingredients: { title: 'วัตถุดิบและสูตรอาหาร' },
+  recipes: { title: 'วัตถุดิบและสูตรอาหาร' },
+  branches: { title: 'สาขาและพนักงาน' },
+  roles: { title: 'สิทธิ์และการตรวจสอบ' },
 };
 
+const ACTIVE_SECTION_STORAGE_KEY = 'pos_active_section';
+
+function isValidSection(value: string): value is NavSectionId {
+  return value in SECTION_META;
+}
+
+function getSectionFromHash(): NavSectionId | null {
+  const hash = window.location.hash.replace(/^#\/?/, '').trim();
+  return isValidSection(hash) ? hash : null;
+}
+
+function getInitialSection(): NavSectionId {
+  const fromHash = getSectionFromHash();
+  if (fromHash) return fromHash;
+
+  try {
+    const saved = window.localStorage.getItem(ACTIVE_SECTION_STORAGE_KEY);
+    if (saved && isValidSection(saved)) return saved;
+  } catch {
+    // Ignore storage errors in restricted browsing modes
+  }
+
+  return 'categories';
+}
+
 export function App() {
-  const [activeSection, setActiveSection] = useState<NavSectionId>('categories');
+  const [activeSection, setActiveSection] = useState<NavSectionId>(getInitialSection);
   const [selectedBranchId, setSelectedBranchId] = useState(BRANCH_OPTIONS[0].id);
   const [isMobileMenuOpen, setIsMobileMenuOpen] = useState(false);
   const [isSyncing, setIsSyncing] = useState(false);
   const [focusRecipeSku, setFocusRecipeSku] = useState<string | null>(null);
+
+  useEffect(() => {
+    const targetHash = `#${activeSection}`;
+    if (window.location.hash !== targetHash) {
+      window.history.replaceState(null, '', targetHash);
+    }
+    try {
+      window.localStorage.setItem(ACTIVE_SECTION_STORAGE_KEY, activeSection);
+    } catch {
+      // Ignore storage errors
+    }
+  }, [activeSection]);
+
+  useEffect(() => {
+    const syncFromLocation = () => {
+      const next = getSectionFromHash();
+      if (next) {
+        setActiveSection(next);
+      }
+    };
+    window.addEventListener('hashchange', syncFromLocation);
+    window.addEventListener('popstate', syncFromLocation);
+    return () => {
+      window.removeEventListener('hashchange', syncFromLocation);
+      window.removeEventListener('popstate', syncFromLocation);
+    };
+  }, []);
+
+  const navigateToSection = (section: NavSectionId) => {
+    if (section !== activeSection) {
+      const targetHash = `#${section}`;
+      if (window.location.hash !== targetHash) {
+        window.history.pushState(null, '', targetHash);
+      }
+      setActiveSection(section);
+    }
+  };
 
   const currentMeta = SECTION_META[activeSection];
 
@@ -51,7 +95,7 @@ export function App() {
 
   const handleOpenRecipeForSku = (sku: string) => {
     setFocusRecipeSku(sku);
-    setActiveSection('recipes');
+    navigateToSection('recipes');
   };
 
   const renderPage = () => {
@@ -69,7 +113,7 @@ export function App() {
         return (
           <IngredientsRecipesPage
             activeTab="ingredients"
-            onChangeTab={(tab) => setActiveSection(tab)}
+            onChangeTab={navigateToSection}
             initialRecipeSku={focusRecipeSku}
             onTriggerSync={handleTriggerSync}
           />
@@ -78,7 +122,7 @@ export function App() {
         return (
           <IngredientsRecipesPage
             activeTab="recipes"
-            onChangeTab={(tab) => setActiveSection(tab)}
+            onChangeTab={navigateToSection}
             initialRecipeSku={focusRecipeSku}
             onTriggerSync={handleTriggerSync}
           />
@@ -94,7 +138,7 @@ export function App() {
     <div className="app-shell">
       <Sidebar
         activeSection={activeSection}
-        onSelectSection={setActiveSection}
+        onSelectSection={navigateToSection}
         isMobileOpen={isMobileMenuOpen}
         onCloseMobile={() => setIsMobileMenuOpen(false)}
       />
@@ -102,7 +146,6 @@ export function App() {
       <div className="app-main">
         <Topbar
           title={currentMeta.title}
-          subtitle={currentMeta.subtitle}
           branches={BRANCH_OPTIONS}
           selectedBranchId={selectedBranchId}
           onSelectBranch={setSelectedBranchId}

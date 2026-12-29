@@ -17,6 +17,7 @@ import {
   voidBlocked,
   daySales,
   canChange,
+  toggleSoldOut,
 } from "../src/bills.ts";
 
 const line = (productId, qty, note = "") => ({
@@ -313,6 +314,11 @@ test("a sold-out line already on the bill can be kept, noted or reduced", () => 
   assert.equal(canChange(items, [line(0, 2, "no veg")], [0]), true);
   assert.equal(canChange(items, [line(0, 1)], [0]), true);
   assert.equal(canChange(items, [line(0, 2), line(1, 1)], [0]), true);
+});
+
+test("sold out can be switched on and back off", () => {
+  assert.deepEqual(toggleSoldOut([], 3), [3]);
+  assert.deepEqual(toggleSoldOut([1, 3], 3), [1]);
 });
 
 test("a share paid before shares were linked cannot be voided into a wrong balance", () => {

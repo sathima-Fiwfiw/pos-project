@@ -272,12 +272,15 @@ export function daySales(orders: Order[], now: Date) {
   };
 }
 
-const qtyOf = (items: Line[], productId: string) =>
+const qtyOf = (items: Line[], productId: number) =>
   items.reduce(
     (total, line) => total + (line.productId === productId ? line.qty : 0),
     0,
   );
 
 // A sold-out product may stay on a bill or shrink, never grow.
-export const canChange = (before: Line[], after: Line[], soldOut: string[]) =>
+export const canChange = (before: Line[], after: Line[], soldOut: number[]) =>
   soldOut.every((id) => qtyOf(after, id) <= qtyOf(before, id));
+
+export const toggleSoldOut = (soldOut: number[], id: number) =>
+  soldOut.includes(id) ? soldOut.filter((v) => v !== id) : [...soldOut, id];

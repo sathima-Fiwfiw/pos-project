@@ -18,8 +18,8 @@ coverage/
 *.tsbuildinfo
 *.local
 
-# Local uploaded images
-backend/uploads/
+# Local uploaded images (tracked in git per team workflow)
+# backend/uploads/
 
 # Keys, certificates & secrets
 *.pem

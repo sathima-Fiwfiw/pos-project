@@ -18,6 +18,7 @@ import {
   shareOf,
   switchTable,
   takeLines,
+  toggleSoldOut,
   unmergeTables,
   updateBill,
   voidSale,
@@ -29,7 +30,12 @@ import Menu from "../Menu";
 import type { Choice } from "../SplitBill";
 import Checkout from "../Checkout";
 import Overview from "../Overview";
-import { Products, useMenu } from "../useMenu";
+import {
+  fetchLiveCatalog,
+  getFallbackCatalog,
+  setProductAvailability,
+  type LiveCatalog,
+} from "../api";
 
 export default function POS() {
   const [session, setSession] = useState<BranchSession | null>(null);
@@ -77,7 +83,9 @@ export default function POS() {
   return <Register session={session} />;
 }
 const readStore = (key: string) =>
-  Promise.all([key, key + ".open"].map((k) => AsyncStorage.getItem(k)));
+  Promise.all(
+    [key, key + ".open", key + ".soldout"].map((k) => AsyncStorage.getItem(k)),
+  );
 
 function Register({ session }: { session: BranchSession | null }) {
   const key = salesKey(session);
@@ -90,15 +98,8 @@ function Register({ session }: { session: BranchSession | null }) {
   const items = book.bills[table]?.items ?? [];
   const discount = book.bills[table]?.discount ?? 0;
   const openKey = key + ".open";
-  const {
-    menu: catalogue,
-    notice,
-    refresh: refreshMenu,
-    setAvailable,
-  } = useMenu();
-  const soldOut = catalogue.products
-    .filter((p) => !p.available)
-    .map((p) => p.productId);
+  const soldKey = key + ".soldout";
+  const [soldOut, setSoldOut] = useState<number[]>([]);
   // What stays on the table once the bill on the checkout screen is paid.
   const [after, setAfter] = useState<{
     rest: Line[];
@@ -117,9 +118,26 @@ function Register({ session }: { session: BranchSession | null }) {
   const { width } = useWindowDimensions();
   const compact = width < 1024;
   const [refreshing, refresh] = useState(false);
+  const [liveCatalog, setLiveCatalog] = useState<LiveCatalog>(() =>
+    getFallbackCatalog(),
+  );
+  const [catalogStatus, setCatalogStatus] = useState<
+    "loading" | "live" | "offline"
+  >("loading");
+  async function loadCatalog() {
+    try {
+      const next = await fetchLiveCatalog();
+      setLiveCatalog(next);
+      setSoldOut(next.soldOutIds);
+      setCatalogStatus("live");
+    } catch {
+      setCatalogStatus("offline");
+    }
+  }
   // `ready` lets the save effects write, so it is only set after open bills
   // and the sold-out list have been read, never from the history alone.
-  function restore([data, open]: (string | null)[]) {
+  function restore([data, open, sold]: (string | null)[]) {
+    if (sold) setSoldOut(JSON.parse(sold));
     if (data) setOrders(JSON.parse(data));
     if (open) setBook(JSON.parse(open));
     setReady(true);
@@ -127,12 +145,12 @@ function Register({ session }: { session: BranchSession | null }) {
   async function reload() {
     if (refreshing) return;
     refresh(true);
-    refreshMenu();
     try {
       if (ready) {
         const data = await AsyncStorage.getItem(key);
         setOrders(data ? JSON.parse(data) : []);
       } else restore(await readStore(key));
+      await loadCatalog();
       tick(new Date());
       setError("");
     } catch {
@@ -144,7 +162,10 @@ function Register({ session }: { session: BranchSession | null }) {
   useEffect(() => {
     const timer = setInterval(() => tick(new Date()), 10000);
     readStore(key)
-      .then(restore)
+      .then((res) => {
+        restore(res);
+        void loadCatalog();
+      })
       .catch(() => setError("อ่านบิลในเครื่องไม่ได้ กรุณาเปิดแอปใหม่"));
     return () => clearInterval(timer);
   }, [key]);
@@ -154,6 +175,12 @@ function Register({ session }: { session: BranchSession | null }) {
       setError("บันทึกบิลที่ค้างไว้ไม่สำเร็จ"),
     );
   }, [book, openKey, ready]);
+  useEffect(() => {
+    if (!ready) return;
+    AsyncStorage.setItem(soldKey, JSON.stringify(soldOut)).catch(() =>
+      setError("บันทึกรายการของหมดไม่สำเร็จ"),
+    );
+  }, [soldOut, soldKey, ready]);
   function pay(choice?: Choice) {
     if (!allowed(session, "pos.checkout")) {
       setError("ไม่มีสิทธิ์ชำระเงิน");
@@ -272,243 +299,256 @@ function Register({ session }: { session: BranchSession | null }) {
   const checkout = sale && page === "pay";
   return (
     <Theme.Provider value={c}>
-      <Products.Provider value={catalogue.products}>
-        <View style={{ flex: 1, backgroundColor: c.bg }}>
-          {!checkout && (
-            <TopBar>
+      <View style={{ flex: 1, backgroundColor: c.bg }}>
+        {!checkout && (
+          <TopBar>
+            <View
+              style={{
+                backgroundColor: orange,
+                borderRadius: radii.lg,
+                padding: spacing.sm,
+              }}
+            >
+              <Soup color={colors.surface} />
+            </View>
+            <T color={colors.surface} b size={compact ? 15 : 19}>
+              ก๋วยเตี๋ยวป๊อกป๊อก
+            </T>
+            {width >= 1200 && (
               <View
                 style={{
-                  backgroundColor: orange,
-                  borderRadius: radii.lg,
-                  padding: spacing.sm,
+                  backgroundColor: colors.successDarkBg,
+                  borderColor: colors.successDarkBorder,
+                  borderWidth: 1,
+                  borderRadius: radii.pill,
+                  paddingHorizontal: spacing.md,
+                  paddingVertical: spacing.xs,
                 }}
               >
-                <Soup color={colors.surface} />
+                <T color={colors.successDarkDot} b>
+                  ● เปิดร้าน
+                </T>
               </View>
-              <T color={colors.surface} b size={compact ? 15 : 19}>
-                ก๋วยเตี๋ยวป๊อกป๊อก
-              </T>
-              {width >= 1200 && (
-                <View
-                  style={{
-                    backgroundColor: colors.successDarkBg,
-                    borderColor: colors.successDarkBorder,
-                    borderWidth: 1,
-                    borderRadius: radii.pill,
-                    paddingHorizontal: spacing.md,
-                    paddingVertical: spacing.xs,
-                  }}
-                >
-                  <T color={colors.successDarkDot} b>
-                    ● เปิดร้าน
-                  </T>
-                </View>
-              )}
-              <ScrollView
-                style={{ flex: 1 }}
-                horizontal
-                showsHorizontalScrollIndicator={false}
-                contentContainerStyle={{
-                  ...row,
-                  flexGrow: 1,
-                  justifyContent: "center",
+            )}
+            <ScrollView
+              style={{ flex: 1 }}
+              horizontal
+              showsHorizontalScrollIndicator={false}
+              contentContainerStyle={{
+                ...row,
+                flexGrow: 1,
+                justifyContent: "center",
+              }}
+            >
+              {!checkout &&
+                [
+                  ["dashboard", "Dashboard"],
+                  ["menu", "Menu"],
+                  ["tables", compact ? "โต๊ะ" : "โต๊ะ (Tables)"],
+                ]
+                  .filter(([id]) => id !== "dashboard" || canReport)
+                  .map(([id, label]) => (
+                    <Btn
+                      plain
+                      key={id}
+                      style={{
+                        minHeight: 44,
+                        paddingHorizontal: compact ? 8 : 12,
+                        backgroundColor:
+                          (page || "menu") === id
+                            ? colors.primarySoft
+                            : "transparent",
+                      }}
+                      on={() => go(id)}
+                    >
+                      <T
+                        b
+                        color={
+                          (page || "menu") === id
+                            ? colors.primaryPressed
+                            : colors.surface
+                        }
+                      >
+                        {label}
+                      </T>
+                    </Btn>
+                  ))}
+            </ScrollView>
+            {width >= 1150 && (
+              <View
+                style={{
+                  backgroundColor: colors.navbarPill,
+                  borderRadius: radii.lg,
+                  paddingHorizontal: spacing.md,
+                  paddingVertical: spacing.sm,
                 }}
               >
-                {!checkout &&
-                  [
-                    ["dashboard", "Dashboard"],
-                    ["menu", "Menu"],
-                    ["tables", compact ? "โต๊ะ" : "โต๊ะ (Tables)"],
-                  ]
-                    .filter(([id]) => id !== "dashboard" || canReport)
-                    .map(([id, label]) => (
-                      <Btn
-                        plain
-                        key={id}
-                        style={{
-                          minHeight: 44,
-                          paddingHorizontal: compact ? 8 : 12,
-                          backgroundColor:
-                            (page || "menu") === id
-                              ? colors.primarySoft
-                              : "transparent",
-                        }}
-                        on={() => go(id)}
-                      >
-                        <T
-                          b
-                          color={
-                            (page || "menu") === id
-                              ? colors.primaryPressed
-                              : colors.surface
-                          }
-                        >
-                          {label}
-                        </T>
-                      </Btn>
-                    ))}
-              </ScrollView>
-              {width >= 1150 && (
-                <View
-                  style={{
-                    backgroundColor: colors.navbarPill,
-                    borderRadius: radii.lg,
-                    paddingHorizontal: spacing.md,
-                    paddingVertical: spacing.sm,
-                  }}
-                >
-                  <T color={colors.surface}>
-                    {time.toLocaleDateString("th-TH", {
-                      day: "numeric",
-                      month: "short",
-                      year: "numeric",
-                    })}{" "}
-                    ·{" "}
-                    {time.toLocaleTimeString("en-GB", {
-                      hour: "2-digit",
-                      minute: "2-digit",
-                    })}
-                  </T>
-                </View>
-              )}
-              {!compact && (
-                <Btn
-                  plain
-                  label="โหลดข้อมูลใหม่"
-                  disabled={refreshing}
-                  style={{ width: 44, minHeight: 44, paddingHorizontal: 0 }}
-                  on={reload}
-                >
-                  <RefreshCw color={colors.surface} size={20} />
-                </Btn>
-              )}
+                <T color={colors.surface}>
+                  {time.toLocaleDateString("th-TH", {
+                    day: "numeric",
+                    month: "short",
+                    year: "numeric",
+                  })}{" "}
+                  ·{" "}
+                  {time.toLocaleTimeString("en-GB", {
+                    hour: "2-digit",
+                    minute: "2-digit",
+                  })}
+                </T>
+              </View>
+            )}
+            {!compact && (
               <Btn
-                style={{ width: 44, minHeight: 44, paddingHorizontal: 0 }}
                 plain
-                label="สลับธีม"
-                on={() => toggle(!dark)}
+                label="โหลดข้อมูลใหม่"
+                disabled={refreshing}
+                style={{ width: 44, minHeight: 44, paddingHorizontal: 0 }}
+                on={reload}
               >
-                {dark ? (
-                  <Sun color={colors.surface} />
-                ) : (
-                  <Moon color={colors.surface} />
+                <RefreshCw color={colors.surface} size={20} />
+              </Btn>
+            )}
+            <Btn
+              style={{ width: 44, minHeight: 44, paddingHorizontal: 0 }}
+              plain
+              label="สลับธีม"
+              on={() => toggle(!dark)}
+            >
+              {dark ? (
+                <Sun color={colors.surface} />
+              ) : (
+                <Moon color={colors.surface} />
+              )}
+            </Btn>
+            {!compact && !checkout && canReport && (
+              <Btn
+                plain
+                style={{ width: 44, minHeight: 44, paddingHorizontal: 0 }}
+                label="ดูยอดขายล่าสุด"
+                on={() => go("dashboard")}
+              >
+                <Bell color={colors.surface} />
+                {orders.some((o) => !o.voided) && (
+                  <View
+                    style={{
+                      position: "absolute",
+                      right: 8,
+                      top: 8,
+                      width: 8,
+                      height: 8,
+                      borderRadius: 4,
+                      backgroundColor: colors.danger,
+                    }}
+                  />
                 )}
               </Btn>
-              {!compact && !checkout && canReport && (
-                <Btn
-                  plain
-                  style={{ width: 44, minHeight: 44, paddingHorizontal: 0 }}
-                  label="ดูยอดขายล่าสุด"
-                  on={() => go("dashboard")}
-                >
-                  <Bell color={colors.surface} />
-                  {orders.some((o) => !o.voided) && (
-                    <View
-                      style={{
-                        position: "absolute",
-                        right: 8,
-                        top: 8,
-                        width: 8,
-                        height: 8,
-                        borderRadius: 4,
-                        backgroundColor: colors.danger,
-                      }}
-                    />
-                  )}
-                </Btn>
-              )}
-              <View
-                style={{
-                  width: 36,
-                  height: 36,
-                  borderRadius: radii.pill,
-                  backgroundColor: colors.primarySoft,
-                  alignItems: "center",
-                  justifyContent: "center",
-                }}
-              >
-                <T b color={navy}>
-                  {session ? session.user.name.slice(0, 2) : "สม"}
-                </T>
-              </View>
-              {width >= 800 && (
-                <T b color={colors.surface}>
-                  {session
-                    ? session.user.name + " (" + session.user.role.name + ")"
-                    : compact
-                      ? "ลุงสมชาย"
-                      : "ลุงสมชาย (เจ้าของร้าน)"}
-                </T>
-              )}
-            </TopBar>
-          )}
-          {!!error && <T color={colors.danger}>{error}</T>}
-          <Entrance key={checkout ? "pay" : page || "menu"}>
-            {checkout ? (
-              <Checkout
-                order={sale}
-                receipt={!!sale.method}
-                remaining={after.owed}
-                busy={busy}
-                confirm={confirm}
-                back={() => {
-                  setSale(null);
-                  setError("");
-                  menu();
-                }}
-              />
-            ) : (page === "dashboard" && canReport) || page === "tables" ? (
-              <Overview
-                page={page}
-                orders={orders}
-                book={book}
-                dark={dark}
-                onMenu={menu}
-                onTable={(t) => {
-                  setBook((b) => switchTable(b, t));
-                  menu();
-                }}
-                onUnmerge={(key) => setBook((b) => unmergeTables(b, key))}
-                onMove={(from, to) => setBook((b) => moveTable(b, from, to))}
-                canVoid={allowed(session, "pos.void")}
-                onVoid={cancelSale}
-                onMerge={(tables) => {
-                  setBook((b) => mergeTables(b, tables));
-                  menu();
-                }}
-              />
-            ) : (
-              <Menu
-                items={items}
-                setItems={(next) =>
-                  setBook((b) =>
-                    canChange(b.bills[b.table]?.items ?? [], next, soldOut)
-                      ? updateBill(b, { items: next })
-                      : b,
-                  )
-                }
-                categories={catalogue.categories}
-                notice={notice}
-                soldOut={soldOut}
-                toggleSold={(id) => {
-                  setAvailable(id, soldOut.includes(id));
-                }}
-                discount={discount}
-                bill={book.bills[table]}
-                setDiscount={(n) =>
-                  setBook((b) => updateBill(b, { discount: n }))
-                }
-                table={table}
-                setTable={(t) => setBook((b) => switchTable(b, t))}
-                choose={() => go("tables")}
-                pay={(choice) => {
-                  if (ready) pay(choice);
-                }}
-              />
             )}
-          </Entrance>
-        </View>
-      </Products.Provider>
+            <View
+              style={{
+                width: 36,
+                height: 36,
+                borderRadius: radii.pill,
+                backgroundColor: colors.primarySoft,
+                alignItems: "center",
+                justifyContent: "center",
+              }}
+            >
+              <T b color={navy}>
+                {session ? session.user.name.slice(0, 2) : "สม"}
+              </T>
+            </View>
+            {width >= 800 && (
+              <T b color={colors.surface}>
+                {session
+                  ? session.user.name + " (" + session.user.role.name + ")"
+                  : compact
+                    ? "ลุงสมชาย"
+                    : "ลุงสมชาย (เจ้าของร้าน)"}
+              </T>
+            )}
+          </TopBar>
+        )}
+        {!!error && <T color={colors.danger}>{error}</T>}
+        <Entrance key={checkout ? "pay" : page || "menu"}>
+          {checkout ? (
+            <Checkout
+              order={sale}
+              receipt={!!sale.method}
+              remaining={after.owed}
+              busy={busy}
+              confirm={confirm}
+              back={() => {
+                setSale(null);
+                setError("");
+                menu();
+              }}
+            />
+          ) : (page === "dashboard" && canReport) || page === "tables" ? (
+            <Overview
+              page={page}
+              orders={orders}
+              book={book}
+              dark={dark}
+              onMenu={menu}
+              onTable={(t) => {
+                setBook((b) => switchTable(b, t));
+                menu();
+              }}
+              onUnmerge={(key) => setBook((b) => unmergeTables(b, key))}
+              onMove={(from, to) => setBook((b) => moveTable(b, from, to))}
+              canVoid={allowed(session, "pos.void")}
+              onVoid={cancelSale}
+              onMerge={(tables) => {
+                setBook((b) => mergeTables(b, tables));
+                menu();
+              }}
+            />
+          ) : (
+            <Menu
+              items={items}
+              setItems={(next) =>
+                setBook((b) =>
+                  canChange(b.bills[b.table]?.items ?? [], next, soldOut)
+                    ? updateBill(b, { items: next })
+                    : b,
+                )
+              }
+              soldOut={soldOut}
+              toggleSold={(id) => {
+                if (!ready) return;
+                const willBeSoldOut = !soldOut.includes(id);
+                setSoldOut((list) => toggleSoldOut(list, id));
+                const target = liveCatalog.items.find(
+                  (item) => item.productId === id,
+                );
+                if (target?.remoteId && catalogStatus === "live") {
+                  void setProductAvailability(
+                    target.remoteId,
+                    !willBeSoldOut,
+                  ).catch(() =>
+                    setError("อัปเดตสถานะของหมดลงฐานข้อมูลไม่สำเร็จ"),
+                  );
+                }
+              }}
+              menuItems={liveCatalog.items}
+              menuCategories={liveCatalog.categories}
+              categoryOfId={liveCatalog.categoryOfId}
+              sourceStatus={catalogStatus}
+              discount={discount}
+              bill={book.bills[table]}
+              setDiscount={(n) =>
+                setBook((b) => updateBill(b, { discount: n }))
+              }
+              table={table}
+              setTable={(t) => setBook((b) => switchTable(b, t))}
+              choose={() => go("tables")}
+              pay={(choice) => {
+                if (ready) pay(choice);
+              }}
+            />
+          )}
+        </Entrance>
+      </View>
     </Theme.Provider>
   );
 }

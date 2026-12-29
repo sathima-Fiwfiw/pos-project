@@ -1,0 +1,237 @@
+.excel-modal {
+  width: 100%;
+  max-width: 780px;
+  max-height: 86vh;
+  background-color: var(--color-bg-surface);
+  border-radius: var(--radius-lg);
+  border: 1px solid var(--color-border-default);
+  box-shadow: 0 24px 56px rgba(15, 23, 42, 0.2);
+  display: flex;
+  flex-direction: column;
+  overflow: hidden;
+}
+
+.excel-modal__header {
+  padding: 20px 24px;
+  border-bottom: 1px solid var(--color-border-row);
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 12px;
+  flex-wrap: wrap;
+}
+
+.excel-modal__title {
+  margin: 0;
+  font-size: var(--text-xl);
+  font-weight: 700;
+  color: var(--color-text-primary);
+}
+
+.excel-modal__header-actions {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+}
+
+.excel-modal__tpl-btn {
+  height: 36px;
+  padding: 0 14px;
+  font-size: 14px;
+}
+
+.excel-modal__body {
+  padding: 22px 24px;
+  overflow-y: auto;
+  display: flex;
+  flex-direction: column;
+  gap: 16px;
+}
+
+.excel-dropzone {
+  width: 100%;
+  padding: 28px 20px;
+  border-radius: var(--radius-md);
+  border: 1.5px dashed var(--color-border-input);
+  background-color: var(--color-bg-canvas);
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  justify-content: center;
+  gap: 10px;
+  color: var(--color-text-body);
+  transition: border-color var(--transition-fast), background-color var(--transition-fast);
+}
+
+.excel-dropzone--compact {
+  flex-direction: row;
+  padding: 14px 18px;
+}
+
+.excel-dropzone:hover,
+.excel-dropzone--dragging {
+  border-color: var(--color-brand-primary);
+  background-color: var(--color-brand-soft);
+}
+
+.excel-dropzone__icon {
+  width: 40px;
+  height: 40px;
+  border-radius: 10px;
+  background-color: var(--color-bg-surface);
+  border: 1px solid var(--color-border-default);
+  color: var(--color-brand-primary);
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  flex-shrink: 0;
+}
+
+.excel-dropzone__label {
+  font-size: var(--text-base);
+  font-weight: 600;
+  color: var(--color-text-primary);
+}
+
+.excel-sheet-bar {
+  display: flex;
+  align-items: center;
+  gap: 12px;
+  flex-wrap: wrap;
+}
+
+.excel-sheet-bar__label {
+  font-size: var(--text-sm);
+  font-weight: 600;
+  color: var(--color-text-body);
+  white-space: nowrap;
+}
+
+.excel-sheet-bar__select {
+  flex: 1;
+  min-width: 220px;
+}
+
+.excel-summary {
+  display: flex;
+  align-items: center;
+  gap: 12px;
+  flex-wrap: wrap;
+}
+
+.excel-summary__ok {
+  font-size: 14px;
+  font-weight: 600;
+  color: var(--color-success-text);
+  background-color: var(--color-success-soft);
+  padding: 5px 12px;
+  border-radius: var(--radius-pill);
+}
+
+.excel-summary__err {
+  font-size: 14px;
+  font-weight: 600;
+  color: var(--color-danger);
+  background-color: var(--color-danger-soft);
+  padding: 5px 12px;
+  border-radius: var(--radius-pill);
+}
+
+.excel-preview-wrap {
+  border: 1px solid var(--color-border-default);
+  border-radius: var(--radius-md);
+  overflow: auto;
+  max-height: 320px;
+}
+
+.excel-preview-table {
+  width: 100%;
+  border-collapse: collapse;
+  min-width: 560px;
+}
+
+.excel-preview-table thead tr {
+  background-color: var(--color-bg-canvas);
+  border-bottom: 1px solid var(--color-border-default);
+  position: sticky;
+  top: 0;
+  z-index: 1;
+}
+
+.excel-preview-table th {
+  font-size: 13px;
+  font-weight: 600;
+  color: var(--color-text-muted);
+  text-align: left;
+  padding: 10px 14px;
+  white-space: nowrap;
+}
+
+.excel-preview-table td {
+  font-size: 14px;
+  color: var(--color-text-primary);
+  padding: 10px 14px;
+  border-bottom: 1px solid var(--color-border-row);
+}
+
+.excel-preview-table .ecol-row {
+  width: 56px;
+  color: var(--color-text-muted);
+  text-align: center;
+}
+
+.excel-preview-table .ecol-right {
+  text-align: right;
+  font-variant-numeric: tabular-nums;
+}
+
+.excel-preview-table .ecol-center {
+  text-align: center;
+}
+
+.excel-preview-table .ecol-status {
+  white-space: nowrap;
+}
+
+.excel-row--error td {
+  background-color: #FEF2F2;
+}
+
+.excel-badge {
+  display: inline-flex;
+  align-items: center;
+  padding: 3px 10px;
+  border-radius: var(--radius-pill);
+  font-size: 12px;
+  font-weight: 600;
+}
+
+.excel-badge--ok {
+  background-color: var(--color-success-soft);
+  color: var(--color-success-text);
+}
+
+.excel-badge--err {
+  background-color: var(--color-danger-soft);
+  color: var(--color-danger);
+}
+
+.excel-badge--warn {
+  background-color: #FEF3C7;
+  color: #B45309;
+}
+
+.excel-modal__footer {
+  padding: 16px 24px;
+  border-top: 1px solid var(--color-border-row);
+  background-color: var(--color-bg-surface);
+  display: flex;
+  align-items: center;
+  justify-content: flex-end;
+  gap: 10px;
+}
+
+.excel-modal__footer .btn:disabled {
+  opacity: 0.45;
+  cursor: not-allowed;
+}

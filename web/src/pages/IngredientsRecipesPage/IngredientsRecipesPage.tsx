@@ -1,5 +1,6 @@
 import { useCallback, useEffect, useState } from 'react';
 import { api } from '../../lib/api';
+import type { ImportedIngredientRow } from '../../lib/excel';
 import type { Ingredient, MenuRecipe, RecipeItem } from '../../types/recipe';
 import { IngredientsTab } from './IngredientsTab';
 import { RecipesTab } from './RecipesTab';
@@ -99,6 +100,20 @@ export function IngredientsRecipesPage({
     }
   };
 
+  const handleImportIngredients = async (items: ImportedIngredientRow[]) => {
+    const res = await api.post<{
+      created: number;
+      updated: number;
+      skipped: number;
+      ingredients: Ingredient[];
+    }>('/ingredients/import', { items });
+    setIngredients(res.ingredients);
+    const parts: string[] = [];
+    if (res.created > 0) parts.push(`เพิ่มใหม่ ${res.created}`);
+    if (res.updated > 0) parts.push(`อัปเดต ${res.updated}`);
+    showToast(`นำเข้าวัตถุดิบสำเร็จ (${parts.join(', ') || '0'} รายการ)`);
+  };
+
   return (
     <div className="ir-page">
       {loadError && (
@@ -162,6 +177,7 @@ export function IngredientsRecipesPage({
           ingredients={ingredients}
           recipes={recipes}
           onSaveIngredient={(ing, isNew) => void handleSaveIngredient(ing, isNew)}
+          onImportIngredients={handleImportIngredients}
         />
       )}
 
