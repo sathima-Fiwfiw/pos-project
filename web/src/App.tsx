@@ -1,14 +1,21 @@
 import { useEffect, useState } from 'react';
 import { Sidebar } from './components/Sidebar/Sidebar';
 import { Topbar } from './components/Topbar/Topbar';
+import { api } from './lib/api';
 import { AccountBranchPage } from './pages/AccountBranchPage/AccountBranchPage';
 import { CategoriesPage } from './pages/CategoriesPage/CategoriesPage';
 import { IngredientsRecipesPage } from './pages/IngredientsRecipesPage/IngredientsRecipesPage';
 import { ProductsPage } from './pages/ProductsPage/ProductsPage';
-import { BRANCH_OPTIONS, type NavSectionId } from './types/category';
+import { SalesPage } from './pages/SalesPage/SalesPage';
+import {
+  BRANCH_OPTIONS,
+  type BranchOption,
+  type NavSectionId,
+} from './types/category';
 import './App.css';
 
 const SECTION_META: Record<NavSectionId, { title: string }> = {
+  sales: { title: 'ยอดขายและประวัติบิล' },
   categories: { title: 'หมวดหมู่สินค้า' },
   products: { title: 'รายการสินค้าและราคา' },
   ingredients: { title: 'วัตถุดิบและสูตรอาหาร' },
@@ -18,6 +25,7 @@ const SECTION_META: Record<NavSectionId, { title: string }> = {
 };
 
 const ACTIVE_SECTION_STORAGE_KEY = 'pos_active_section';
+const SELECTED_BRANCH_STORAGE_KEY = 'pos_selected_branch';
 
 function isValidSection(value: string): value is NavSectionId {
   return value in SECTION_META;
@@ -42,12 +50,52 @@ function getInitialSection(): NavSectionId {
   return 'categories';
 }
 
+function getInitialBranchId(): string {
+  try {
+    const saved = window.localStorage.getItem(SELECTED_BRANCH_STORAGE_KEY);
+    if (saved) return saved;
+  } catch {
+    // Ignore storage errors
+  }
+  return BRANCH_OPTIONS[0].id;
+}
+
 export function App() {
   const [activeSection, setActiveSection] = useState<NavSectionId>(getInitialSection);
-  const [selectedBranchId, setSelectedBranchId] = useState(BRANCH_OPTIONS[0].id);
+  const [branches, setBranches] = useState<BranchOption[]>(BRANCH_OPTIONS);
+  const [selectedBranchId, setSelectedBranchId] = useState(getInitialBranchId);
   const [isMobileMenuOpen, setIsMobileMenuOpen] = useState(false);
   const [isSyncing, setIsSyncing] = useState(false);
   const [focusRecipeSku, setFocusRecipeSku] = useState<string | null>(null);
+
+  useEffect(() => {
+    let active = true;
+    api
+      .get<{ branches: BranchOption[] }>('/account/overview')
+      .then((data) => {
+        if (!active || !Array.isArray(data.branches) || data.branches.length === 0) {
+          return;
+        }
+        setBranches(data.branches.map((b) => ({ id: b.id, name: b.name })));
+        setSelectedBranchId((prev) =>
+          data.branches.some((b) => b.id === prev) ? prev : data.branches[0].id
+        );
+      })
+      .catch(() => {
+        // Fallback to static BRANCH_OPTIONS when offline
+      });
+    return () => {
+      active = false;
+    };
+  }, []);
+
+  useEffect(() => {
+    try {
+      window.localStorage.setItem(SELECTED_BRANCH_STORAGE_KEY, selectedBranchId);
+    } catch {
+      // Ignore storage errors
+    }
+  }, [selectedBranchId]);
 
   useEffect(() => {
     const targetHash = `#${activeSection}`;
@@ -100,6 +148,8 @@ export function App() {
 
   const renderPage = () => {
     switch (activeSection) {
+      case 'sales':
+        return <SalesPage />;
       case 'categories':
         return <CategoriesPage onTriggerSync={handleTriggerSync} />;
       case 'products':
@@ -146,7 +196,7 @@ export function App() {
       <div className="app-main">
         <Topbar
           title={currentMeta.title}
-          branches={BRANCH_OPTIONS}
+          branches={branches}
           selectedBranchId={selectedBranchId}
           onSelectBranch={setSelectedBranchId}
           isSyncing={isSyncing}

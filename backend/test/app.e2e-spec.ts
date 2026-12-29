@@ -510,4 +510,65 @@ describe('POS API (e2e)', () => {
     await http().patch('/ingredients/i1').send({ stockQty: -1 }).expect(400);
     expect(prisma.ingredient.update).not.toHaveBeenCalled();
   });
+
+  it('DELETE /categories/:id blocks deletion when category still has products (409)', async () => {
+    prisma.category.findUnique.mockResolvedValueOnce({
+      id: 'c1',
+      name: 'ก๋วยเตี๋ยว',
+      _count: { products: 5 },
+    });
+
+    const res = await http().delete('/categories/c1').expect(409);
+    expect(res.body.message).toContain('ก๋วยเตี๋ยว');
+    expect(res.body.message).toContain('5');
+    expect(prisma.category.delete).not.toHaveBeenCalled();
+  });
+
+  it('GET /pos-registers/sales aggregates revenue, voids, open bills, and payment methods', async () => {
+    prisma.posRegister.findMany.mockResolvedValueOnce([
+      {
+        id: 'reg-1',
+        updatedAt: new Date('2026-12-29T10:00:00Z'),
+        book: {
+          table: '1',
+          bills: {
+            '1': { items: [{ name: 'ก๋วยเตี๋ยว', qty: 1, price: 60 }], discount: 0 },
+          },
+        },
+        sales: [
+          {
+            id: 's1',
+            time: 1000,
+            table: '2',
+            items: [{ name: 'ข้าวผัดหมู', qty: 2, price: 60 }],
+            total: 120,
+            discount: 0,
+            method: 'เงินสด',
+          },
+          {
+            id: 's2',
+            time: 2000,
+            table: '3',
+            items: [{ name: 'ชาไทย', qty: 1, price: 50 }],
+            total: 50,
+            discount: 0,
+            method: 'โอน',
+            voided: { time: 2500, reason: 'สั่งผิด', by: 'แคชเชียร์' },
+          },
+        ],
+      },
+    ]);
+
+    const { body } = await http().get('/pos-registers/sales').expect(200);
+    expect(body.summary).toMatchObject({
+      totalRevenue: 120,
+      billCount: 1,
+      voidCount: 1,
+      voidTotal: 50,
+      averageBill: 120,
+      openBillsCount: 1,
+      byMethod: { เงินสด: { count: 1, total: 120 } },
+    });
+    expect(body.sales.map((s: { id: string }) => s.id)).toEqual(['s2', 's1']);
+  });
 });

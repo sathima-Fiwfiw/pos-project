@@ -190,9 +190,11 @@ export function CategoriesPage({ onTriggerSync }: CategoriesPageProps) {
         setSelectedId(next[0]?.id ?? null);
       }
       showToast(`ลบหมวดหมู่ "${removedName}" แล้ว`);
-    } catch {
+    } catch (err) {
       setDeleteTarget(null);
-      showToast('ไม่สามารถลบหมวดหมู่ได้');
+      showToast(
+        err instanceof Error ? err.message : 'ไม่สามารถลบหมวดหมู่ได้'
+      );
     }
   };
 
@@ -296,11 +298,17 @@ export function CategoriesPage({ onTriggerSync }: CategoriesPageProps) {
               ยืนยันการลบหมวดหมู่
             </h3>
             <p className="modal-card__desc">
-              ต้องการลบหมวดหมู่ <strong>“{deleteTarget.name}”</strong>{' '}
-              {deleteTarget.productCount > 0
-                ? `(มีสินค้า ${deleteTarget.productCount} รายการในหมวดนี้)`
-                : ''}
-              ใช่หรือไม่?
+              {deleteTarget.productCount > 0 ? (
+                <>
+                  ไม่สามารถลบหมวดหมู่ <strong>“{deleteTarget.name}”</strong> ได้
+                  เนื่องจากยังมีสินค้าอยู่ <strong>{deleteTarget.productCount} รายการ</strong>{' '}
+                  กรุณาย้ายหรือลบสินค้าออกจากหมวดนี้ก่อน
+                </>
+              ) : (
+                <>
+                  ต้องการลบหมวดหมู่ <strong>“{deleteTarget.name}”</strong> ใช่หรือไม่?
+                </>
+              )}
             </p>
             <div className="modal-card__actions">
               <button
@@ -308,15 +316,17 @@ export function CategoriesPage({ onTriggerSync }: CategoriesPageProps) {
                 className="btn btn--secondary"
                 onClick={() => setDeleteTarget(null)}
               >
-                ยกเลิก
+                {deleteTarget.productCount > 0 ? 'ปิด' : 'ยกเลิก'}
               </button>
-              <button
-                type="button"
-                className="btn btn--danger"
-                onClick={() => void handleConfirmDelete()}
-              >
-                ลบหมวดหมู่
-              </button>
+              {deleteTarget.productCount === 0 && (
+                <button
+                  type="button"
+                  className="btn btn--danger"
+                  onClick={() => void handleConfirmDelete()}
+                >
+                  ลบหมวดหมู่
+                </button>
+              )}
             </div>
           </div>
         </div>

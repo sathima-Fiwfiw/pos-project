@@ -26,6 +26,7 @@ export interface BadgeColorOption {
 }
 
 export type NavSectionId =
+  | 'sales'
   | 'categories'
   | 'products'
   | 'ingredients'

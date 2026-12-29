@@ -84,7 +84,10 @@ export function ProductsPage({
   const [loadError, setLoadError] = useState<string | null>(null);
   const [searchQuery, setSearchQuery] = useState('');
   const [categoryFilter, setCategoryFilter] = useState('ALL');
-  const [statusFilter, setStatusFilter] = useState<'ALL' | 'ACTIVE' | 'PAUSED'>('ALL');
+  const [statusFilter, setStatusFilter] = useState<
+    'ALL' | 'ACTIVE' | 'PAUSED' | 'UNPRICED'
+  >('ALL');
+  const [pageSize, setPageSize] = useState(10);
   const [drawerOpen, setDrawerOpen] = useState(false);
   const [mode, setMode] = useState<'edit' | 'create'>('edit');
   const [selectedId, setSelectedId] = useState<string | null>(null);
@@ -104,8 +107,6 @@ export function ProductsPage({
   const [page, setPage] = useState(1);
   const [toastMessage, setToastMessage] = useState<string | null>(null);
   const fileInputRef = useRef<HTMLInputElement>(null);
-
-  const pageSize = 8;
 
   const showToast = (msg: string) => {
     setToastMessage(msg);
@@ -162,6 +163,7 @@ export function ProductsPage({
       if (categoryFilter !== 'ALL' && item.category !== categoryFilter) return false;
       if (statusFilter === 'ACTIVE' && !item.isAvailable) return false;
       if (statusFilter === 'PAUSED' && item.isAvailable) return false;
+      if (statusFilter === 'UNPRICED' && item.price > 0) return false;
       if (!q) return true;
       return (
         item.name.toLowerCase().includes(q) ||
@@ -458,13 +460,16 @@ export function ProductsPage({
             aria-label="กรองตามสถานะการขาย"
             value={statusFilter}
             onChange={(e) => {
-              setStatusFilter(e.target.value as 'ALL' | 'ACTIVE' | 'PAUSED');
+              setStatusFilter(
+                e.target.value as 'ALL' | 'ACTIVE' | 'PAUSED' | 'UNPRICED'
+              );
               setPage(1);
             }}
           >
             <option value="ALL">ทุกสถานะ</option>
             <option value="ACTIVE">เปิดขายอยู่</option>
             <option value="PAUSED">ปิดขายชั่วคราว</option>
+            <option value="UNPRICED">ยังไม่ใส่ราคา (฿0)</option>
           </select>
         </div>
 
@@ -618,9 +623,25 @@ export function ProductsPage({
           </div>
 
           <div className="categories-table-card__footer">
-            <span>
-              แสดง {pagedProducts.length} จาก {filteredProducts.length} รายการ
-            </span>
+            <div className="pagination">
+              <span>
+                แสดง {pagedProducts.length} จาก {filteredProducts.length} รายการ
+              </span>
+              <span aria-hidden="true">•</span>
+              <select
+                className="page-size-select"
+                aria-label="จำนวนรายการต่อหน้า"
+                value={pageSize}
+                onChange={(e) => {
+                  setPageSize(Number(e.target.value));
+                  setPage(1);
+                }}
+              >
+                <option value={10}>10 / หน้า</option>
+                <option value={25}>25 / หน้า</option>
+                <option value={50}>50 / หน้า</option>
+              </select>
+            </div>
             <div className="pagination">
               <span>
                 หน้า {safePage} / {totalPages}

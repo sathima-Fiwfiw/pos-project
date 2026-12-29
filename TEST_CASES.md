@@ -4,11 +4,11 @@
 
 ---
 
-## สรุปชุด Automated Test ที่มีในระบบ (ผ่านครบ 70 / 70 เคส)
+## สรุปชุด Automated Test ที่มีในระบบ (ผ่านครบ 72 / 72 เคส)
 
 | ส่วนงาน | คำสั่งรันทดสอบ | ไฟล์ทดสอบ | จำนวนเคส |
 | :--- | :--- | :--- | :---: |
-| **Backend API (E2E)** | `cd backend` → `npm run test:e2e` | `backend/test/app.e2e-spec.ts` | 25 |
+| **Backend API (E2E)** | `cd backend` → `npm run test:e2e` | `backend/test/app.e2e-spec.ts` | 27 |
 | **Web Excel Parser** | `cd web` → `npm test` | `web/tests/excel.test.mjs` | 6 |
 | **Mobile POS Logic** | `cd mobile` → `node --test tests/bills.test.mjs tests/catalog.test.mjs` | `mobile/tests/bills.test.mjs`, `mobile/tests/catalog.test.mjs` | 39 |
 
@@ -28,7 +28,7 @@
 | TC-WEB-03 | เพิ่มหมวดหมู่ใหม่ | กด **เพิ่มหมวดหมู่** → กรอกชื่อ, เลือกสีป้าย, เปิดแสดงบน Tablet → กดบันทึก | บันทึกลงตาราง `categories`, แสดงในตาราง + แถบตัวอย่าง Tablet และสีป้ายตรงกับที่เลือก | Automated (`app.e2e-spec.ts`) + Manual |
 | TC-WEB-04 | ป้องกันการเพิ่มหมวดหมู่ชื่อว่าง | กด **เพิ่มหมวดหมู่** → ปล่อยชื่อว่างแล้วกดบันทึก | แสดงข้อความแจ้งเตือน ไม่ส่งบันทึกข้อมูลว่างลง DB | Automated (`app.e2e-spec.ts`) |
 | TC-WEB-05 | จัดลำดับหมวดหมู่ (Drag & Drop) | ลากแถวหมวดหมู่สลับลำดับ แล้วกดรีเฟรซหน้า | เรียก `PUT /categories/reorder`, ลำดับใหม่ยังคงอยู่หลังรีเฟรซ และแถบบน Mobile เรียงตามลำดับใหม่ | Manual |
-| TC-WEB-06 | ลบหมวดหมู่ | กดปุ่ม **ลบ** ที่หมวดหมู่ → ยืนยันในกล่องแจ้งเตือน | หมวดหมู่ถูกลบออกจาก DB และหายจากตารางทันที | Automated (`app.e2e-spec.ts`) + Manual |
+| TC-WEB-06 | ลบหมวดหมู่ | กดปุ่ม **ลบ** ที่หมวดหมู่ว่าง และลองกดลบหมวดหมู่ที่ยังมีสินค้าอยู่ | หมวดหมู่ว่างลบออกได้ทันที; หมวดหมู่ที่ยังมีสินค้าจะแสดงข้อความเตือนและบล็อกไม่ให้ลบ (`409 Conflict`) | Automated (`app.e2e-spec.ts`) + Manual |
 
 ### 1.3 รายการสินค้าและราคา (Products)
 | ID | กรณีทดสอบ | ขั้นตอนทดสอบ | ผลลัพธ์ที่คาดหวัง | สถานะ |
@@ -87,3 +87,5 @@
 | TC-API-09 | `POST /ingredients/import` & `POST /products/import` (ช่องว่าง) | นำเข้า Excel ที่ช่องสต็อก/ราคาว่างทับรายการที่มีอยู่เดิม | คงค่าสต็อก/ราคา/สถานะเดิมไว้ไม่ทับเป็น 0 (ส่วนรายการใหม่ที่ไม่ระบุราคาสร้างเป็น `฿0 · ปิดขาย`) | Automated (`app.e2e-spec.ts`, `excel.test.mjs`) |
 | TC-API-10 | Duplicate Name / SKU (`409 Conflict`) | เพิ่มหรือแก้ชื่อหมวดหมู่, รหัส SKU, หรือชื่อวัตถุดิบซ้ำ | คืน `409 Conflict` พร้อมข้อความภาษาไทยชัดเจน (ไม่ขึ้น `500 Internal server error`) | Automated (`app.e2e-spec.ts`) |
 | TC-API-11 | Negative Price / Cost / Stock (`400 Bad Request`) | ยิง `PATCH /products/:id` หรือ `POST`/`PATCH /ingredients` ด้วยค่าติดลบ | ปฏิเสธด้วย `400 Bad Request` และไม่บันทึกค่าติดลบลง DB | Automated (`app.e2e-spec.ts`) |
+| TC-API-12 | `DELETE /categories/:id` (ยังมีสินค้า) | ลบหมวดหมู่ที่ยังมีสินค้าผูกอยู่ | ปฏิเสธด้วย `409 Conflict` พร้อมระบุจำนวนสินค้าคงค้าง ไม่ลบหมวดหมู่ | Automated (`app.e2e-spec.ts`) |
+| TC-API-13 | `GET /pos-registers/sales` | เรียกดูสรุปยอดขายและประวัติบิลจาก `pos_registers` | สรุปยอดขายสุทธิ, จำนวนบิล, Void, โต๊ะค้าง, แยกตามวิธีชำระ และเรียงบิลล่าสุดก่อน | Automated (`app.e2e-spec.ts`) |
