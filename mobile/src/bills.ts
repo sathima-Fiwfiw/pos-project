@@ -35,12 +35,47 @@ export const sameLine = (a: Line, b: Line) =>
   a.detail === b.detail &&
   a.note === b.note;
 
+const withSent = (line: Line, qty: number, sent: number): Line => {
+  const next: Line = { ...line, qty, sent: Math.min(qty, sent) };
+  if (!next.sent) delete next.sent;
+  return next;
+};
+
+// Units on the bill that have not been ordered yet.
+export const waitingQty = (items: Line[]) =>
+  items.reduce(
+    (total, line) => total + Math.max(0, line.qty - (line.sent ?? 0)),
+    0,
+  );
+
+// Orders everything waiting on the current bill.
+export function markOrdered(book: Book): Book {
+  const bill = book.bills[book.table];
+  if (!bill) return book;
+  const mark = (items: Line[]) =>
+    items.map((line) => ({ ...line, sent: line.qty }));
+  const next = { ...bill, items: mark(bill.items) };
+  if (bill.parts)
+    next.parts = Object.fromEntries(
+      Object.entries(bill.parts).map(([table, part]) => [
+        table,
+        { ...part, items: mark(part.items) },
+      ]),
+    );
+  return { ...book, bills: { ...book.bills, [book.table]: next } };
+}
+
 function addLines(into: Line[], lines: Line[]) {
   const result = [...into];
   for (const line of lines) {
     const i = result.findIndex((v) => sameLine(v, line));
     if (i < 0) result.push(line);
-    else result[i] = { ...result[i], qty: result[i].qty + line.qty };
+    else
+      result[i] = withSent(
+        result[i],
+        result[i].qty + line.qty,
+        (result[i].sent ?? 0) + (line.sent ?? 0),
+      );
   }
   return result;
 }
@@ -56,7 +91,12 @@ export function updateBill(
     ...change,
   };
   if (current?.parts && change.items) {
-    const parts = partitionItems(book.table, current, change.items, editedIndex);
+    const parts = partitionItems(
+      book.table,
+      current,
+      change.items,
+      editedIndex,
+    );
     for (const [table, part] of Object.entries(parts)) {
       part.discount = current.parts[table]?.discount ?? 0;
     }
@@ -124,9 +164,15 @@ function partitionItems(
     items: part.items.map((line) => ({ ...line })),
   }));
   const result: Record<string, Bill> = {};
+  // Ordered units are handed out once, not copied to every table.
+  const ordered = new Map<Line, number>();
   const give = (table: string, line: Line, qty: number) => {
+    const left = ordered.get(line) ?? line.sent ?? 0;
+    ordered.set(line, left - Math.min(left, qty));
     result[table] ??= { items: [], discount: 0 };
-    result[table].items = addLines(result[table].items, [{ ...line, qty }]);
+    result[table].items = addLines(result[table].items, [
+      withSent(line, qty, left),
+    ]);
   };
   for (const [index, line] of items.entries()) {
     // Use the pre-edit row to find ownership. Extra units belong to the first table.
@@ -153,7 +199,11 @@ function separate(key: string, bill: Bill) {
   const result = partitionItems(key, bill);
   let discount = bill.discount;
   for (const [table, part] of Object.entries(result)) {
-    const off = Math.min(discount, bill.parts?.[table]?.discount ?? 0, sum(part.items));
+    const off = Math.min(
+      discount,
+      bill.parts?.[table]?.discount ?? 0,
+      sum(part.items),
+    );
     part.discount = off;
     discount -= off;
   }
@@ -234,14 +284,28 @@ export function payShare(
   return { table: "", bills };
 }
 
+// Paying part of a bill takes the same part of its discount, in whole baht.
+// The last payment takes whatever is left, so nothing is lost to rounding.
+export function discountNow(discount: number, paid: Line[], rest: Line[]) {
+  if (!rest.length) return discount;
+  const now = sum(paid);
+  const later = sum(rest);
+  const part = Math.round((discount * now) / (now + later || 1));
+  // Neither side can be discounted below zero.
+  return Math.min(now, Math.max(part, discount - later));
+}
+
 // picks[i] is how many of items[i] are being paid now.
 export function takeLines(items: Line[], picks: number[]) {
   const paid: Line[] = [];
   const rest: Line[] = [];
   items.forEach((line, i) => {
     const qty = Math.max(0, Math.min(line.qty, picks[i] ?? 0));
-    if (qty) paid.push({ ...line, qty });
-    if (qty < line.qty) rest.push({ ...line, qty: line.qty - qty });
+    const sent = line.sent ?? 0;
+    // What is paid for first is what has been ordered.
+    if (qty) paid.push(withSent(line, qty, sent));
+    if (qty < line.qty)
+      rest.push(withSent(line, line.qty - qty, Math.max(0, sent - qty)));
   });
   return { paid, rest };
 }

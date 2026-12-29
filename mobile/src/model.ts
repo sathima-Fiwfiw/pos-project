@@ -3,6 +3,8 @@ export type Line = {
   name: string;
   price: number;
   qty: number;
+  // How many of these have been ordered; the rest still wait.
+  sent?: number;
   detail: string;
   options: string[];
   note: string;

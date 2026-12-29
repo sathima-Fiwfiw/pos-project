@@ -2,7 +2,7 @@ import { colors, radii, spacing, touch } from "./theme/tokens";
 import TopBar from "./TopBar";
 import { useState } from "react";
 import { Reveal } from "./Motion";
-import { View, ScrollView, useWindowDimensions } from "react-native";
+import { View, ScrollView, Modal, useWindowDimensions } from "react-native";
 import {
   ArrowLeft,
   Delete,
@@ -32,6 +32,7 @@ export default function Checkout({
 }) {
   const [cash, setCash] = useState("");
   const [method, setMethod] = useState("เงินสด");
+  const [asking, setAsking] = useState(false);
   const c = useTheme();
   const { width, height } = useWindowDimensions();
   const vertical = width < 1024 || width < height;
@@ -40,7 +41,7 @@ export default function Checkout({
     ? "กลับหน้าเมนู"
     : remaining
       ? "กลับไปบิลที่ค้าง " + money(remaining)
-      : "เปิดบิลใหม่";
+      : "เสร็จสิ้น";
   const location =
     order.table === "กลับบ้าน"
       ? "กลับบ้าน"
@@ -55,6 +56,7 @@ export default function Checkout({
     });
   const cardOrTransfer = method === "บัตร" || method === "โอน";
   const change = Number(cash) - order.total;
+  const cashMode = method === "เงินสด";
   const panel = {
     ...box,
     padding: vertical ? 12 : 18,
@@ -62,27 +64,34 @@ export default function Checkout({
     backgroundColor: c.panel,
     borderColor: c.line,
   };
-  const cashMode = method === "เงินสด";
   return (
     <>
       <TopBar>
-        <Btn
-          plain
-          label={backLabel}
-          style={{ minWidth: 44, paddingHorizontal: spacing.sm }}
-          disabled={busy}
-          on={back}
-        >
-          <ArrowLeft color={colors.surface} />
-          {!compactHeader && <T b color={colors.surface}>{backLabel}</T>}
-        </Btn>
-        <View
-          style={{
-            height: spacing.xxl,
-            width: 1,
-            backgroundColor: colors.navbarPillBorder,
-          }}
-        />
+        {!receipt && (
+          <>
+            <Btn
+              plain
+              label={backLabel}
+              style={{ minWidth: 44, paddingHorizontal: spacing.sm }}
+              disabled={busy}
+              on={back}
+            >
+              <ArrowLeft color={colors.surface} />
+              {!compactHeader && (
+                <T b color={colors.surface}>
+                  {backLabel}
+                </T>
+              )}
+            </Btn>
+            <View
+              style={{
+                height: spacing.xxl,
+                width: 1,
+                backgroundColor: colors.navbarPillBorder,
+              }}
+            />
+          </>
+        )}
         <View style={{ ...row, flex: 1 }}>
           {/* A long title wraps inside the bar instead of being cut off. */}
           <View style={{ flexShrink: 1 }}>
@@ -267,16 +276,6 @@ export default function Checkout({
               <T>
                 รับเงิน {money(Number(cash))} เงินทอน {money(change)}
               </T>
-            )}
-            {receipt && (
-              <Btn
-                active
-                disabled={busy}
-                on={back}
-                style={{ minHeight: touch.primaryCtaHeight, marginTop: spacing.md }}
-              >
-                กลับไปหน้าสั่งอาหาร
-              </Btn>
             )}
           </Reveal>
           {!receipt && (
@@ -479,7 +478,7 @@ export default function Checkout({
               <Btn
                 active
                 disabled={busy || (cashMode && change < 0)}
-                on={() => confirm(method)}
+                on={() => setAsking(true)}
                 style={{ minHeight: 54 }}
               >
                 {busy ? "กำลังบันทึก…" : "ยืนยันชำระเงิน  " + money(order.total)}
@@ -493,6 +492,124 @@ export default function Checkout({
           )}
         </View>
       </ScrollView>
+      {/* Outside the scroll view, so a long bill never hides it. */}
+      {receipt && (
+        <View
+          style={{
+            alignItems: "center",
+            paddingHorizontal: vertical ? 12 : 18,
+            paddingVertical: spacing.md,
+          }}
+        >
+          <Btn
+            active
+            disabled={busy}
+            on={back}
+            style={{
+              width: vertical ? "100%" : "65%",
+              minHeight: touch.primaryCtaHeight,
+            }}
+          >
+            <View style={row}>
+              {remaining ? (
+                <ArrowLeft size={20} color={colors.surface} />
+              ) : (
+                <CheckCircle2 size={20} color={colors.surface} />
+              )}
+              <T b size={18} color={colors.surface}>
+                {backLabel}
+              </T>
+            </View>
+          </Btn>
+        </View>
+      )}
+      {/* One last look before the money is recorded. */}
+      <Modal
+        transparent
+        animationType="fade"
+        visible={asking && !receipt}
+        onRequestClose={() => setAsking(false)}
+      >
+        <View
+          style={{
+            flex: 1,
+            alignItems: "center",
+            justifyContent: "center",
+            padding: spacing.lg,
+            backgroundColor: colors.backdrop,
+          }}
+        >
+          <View style={[panel, { width: "100%", maxWidth: 420, gap: 14 }]}>
+            <T b size={20}>
+              ยืนยันการชำระเงิน
+            </T>
+            <T color={c.muted}>
+              {location} · {method}
+              {order.share ? " · " + order.share : ""}
+            </T>
+            <View style={spread}>
+              <T>ยอดชำระ</T>
+              <T b size={20}>
+                {money(order.total)}
+              </T>
+            </View>
+            {cashMode && (
+              <>
+                <View style={spread}>
+                  <T>รับเงินมา</T>
+                  <T b size={20}>
+                    {money(Number(cash))}
+                  </T>
+                </View>
+                <View
+                  style={{
+                    alignItems: "center",
+                    padding: spacing.md,
+                    borderRadius: radii.lg,
+                    backgroundColor: colors.successSoft,
+                    borderWidth: 1,
+                    borderColor: colors.successBorder,
+                  }}
+                >
+                  {change > 0 ? (
+                    <>
+                      <T b color={colors.successText}>
+                        เงินทอน
+                      </T>
+                      <T b size={40} color={colors.successText}>
+                        {money(change)}
+                      </T>
+                    </>
+                  ) : (
+                    <T b size={20} color={colors.successText}>
+                      รับเงินพอดี ไม่มีเงินทอน
+                    </T>
+                  )}
+                </View>
+              </>
+            )}
+            <View style={row}>
+              <Btn
+                style={{ minHeight: touch.primaryCtaHeight }}
+                on={() => setAsking(false)}
+              >
+                กลับไปแก้
+              </Btn>
+              <Btn
+                active
+                disabled={busy}
+                style={{ flex: 1, minHeight: touch.primaryCtaHeight }}
+                on={() => {
+                  setAsking(false);
+                  confirm(method);
+                }}
+              >
+                ยืนยันรับเงิน
+              </Btn>
+            </View>
+          </View>
+        </View>
+      </Modal>
     </>
   );
 }
