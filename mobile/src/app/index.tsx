@@ -1,13 +1,13 @@
 import { Entrance } from "../Motion";
 import { colors, radii, spacing } from "../theme/tokens";
-import TopBar from "../TopBar";
+import SideBar, { sideWidth } from "../SideBar";
 import { demo, readSession, salesKey, allowed } from "../access";
 import type { BranchSession } from "../types/pos";
 import { useState, useEffect, useRef, useCallback } from "react";
-import { View, useWindowDimensions, ScrollView } from "react-native";
+import { View, useWindowDimensions } from "react-native";
 import { router, useLocalSearchParams } from "expo-router";
 import AsyncStorage from "@react-native-async-storage/async-storage";
-import { Soup, Sun, Moon, Bell, RefreshCw } from "lucide-react-native";
+import { Utensils, Armchair } from "lucide-react-native";
 import { Order, subtotal, type Line } from "../model";
 import {
   canChange,
@@ -19,18 +19,16 @@ import {
   switchTable,
   discountNow,
   takeLines,
+  markOrdered,
   toggleSoldOut,
   unmergeTables,
   updateBill,
-  voidSale,
-  voidBlocked,
   type Book,
 } from "../bills";
-import { Btn, T, Theme, light, night, navy, orange, row } from "../ui";
+import { Btn, T, Theme, light, night } from "../ui";
 import Menu from "../Menu";
 import type { Choice } from "../SplitBill";
 import Checkout from "../Checkout";
-import Dashboard from "../Dashboard";
 import Overview from "../Overview";
 import { syncRegister } from "../register-sync";
 import {
@@ -41,12 +39,17 @@ import {
   type LiveCatalog,
 } from "../api";
 
-function catalogSoldOut(catalog: LiveCatalog, pending: Record<string, boolean>) {
+function catalogSoldOut(
+  catalog: LiveCatalog,
+  pending: Record<string, boolean>,
+) {
   const serverSoldOut = new Set(catalog.soldOutIds);
   return catalog.items
     .filter(({ remoteId, productId }) => {
       const available = remoteId ? pending[remoteId] : undefined;
-      return available === undefined ? serverSoldOut.has(productId) : !available;
+      return available === undefined
+        ? serverSoldOut.has(productId)
+        : !available;
     })
     .map(({ productId }) => productId);
 }
@@ -107,19 +110,23 @@ async function readStore(key: string) {
     ? (JSON.parse(snapshot[1]) as { book: Book; sales: Order[] })
     : null;
   return {
-    orders: current?.sales ?? (data[1] ? JSON.parse(data[1]) as Order[] : []),
-    book: current?.book ?? (open[1] ? JSON.parse(open[1]) as Book : { table: "", bills: {} }),
-    soldOut: sold[1] ? JSON.parse(sold[1]) as number[] : [],
+    orders: current?.sales ?? (data[1] ? (JSON.parse(data[1]) as Order[]) : []),
+    book:
+      current?.book ??
+      (open[1] ? (JSON.parse(open[1]) as Book) : { table: "", bills: {} }),
+    soldOut: sold[1] ? (JSON.parse(sold[1]) as number[]) : [],
   };
 }
 
 function saveStore(key: string, book: Book, sales: Order[]) {
-  return AsyncStorage.setItem(key + ".snapshot", JSON.stringify({ book, sales }));
+  return AsyncStorage.setItem(
+    key + ".snapshot",
+    JSON.stringify({ book, sales }),
+  );
 }
 
 function Register({ session }: { session: BranchSession | null }) {
   const key = salesKey(session);
-  const canReport = allowed(session, "pos.reports");
   const [dark, toggle] = useState(false);
   const c = dark ? night : light;
   const [time, tick] = useState(new Date());
@@ -153,8 +160,12 @@ function Register({ session }: { session: BranchSession | null }) {
   const { page } = useLocalSearchParams<{ page?: string }>();
   const go = (page: string) => router.setParams({ page });
   const menu = () => go("menu");
+  const tabs = [
+    { id: "menu", label: "เมนู", Icon: Utensils },
+    { id: "tables", label: "โต๊ะ", Icon: Armchair },
+  ];
+  const current = tabs.find((tab) => tab.id === (page || "menu")) ?? tabs[0];
   const { width } = useWindowDimensions();
-  const compact = width < 1024;
   const [refreshing, refresh] = useState(false);
   const [liveCatalog, setLiveCatalog] = useState<LiveCatalog>(() =>
     getFallbackCatalog(),
@@ -166,12 +177,17 @@ function Register({ session }: { session: BranchSession | null }) {
     if (loadingCatalog.current) return;
     loadingCatalog.current = true;
     try {
-      for (const [id, available] of Object.entries(pendingAvailability.current)) {
+      for (const [id, available] of Object.entries(
+        pendingAvailability.current,
+      )) {
         try {
           await setProductAvailability(id, available);
           if (pendingAvailability.current[id] === available) {
             delete pendingAvailability.current[id];
-            await AsyncStorage.setItem(pendingKey, JSON.stringify(pendingAvailability.current));
+            await AsyncStorage.setItem(
+              pendingKey,
+              JSON.stringify(pendingAvailability.current),
+            );
           }
         } catch {
           // Keep the local choice until the server acknowledges it.
@@ -185,7 +201,9 @@ function Register({ session }: { session: BranchSession | null }) {
     } catch {
       setCatalogStatus("offline");
     } finally {
-      setAvailabilityPending(Object.keys(pendingAvailability.current).length > 0);
+      setAvailabilityPending(
+        Object.keys(pendingAvailability.current).length > 0,
+      );
       loadingCatalog.current = false;
     }
   }, [catalogKey, pendingKey, setSoldOut]);
@@ -221,7 +239,16 @@ function Register({ session }: { session: BranchSession | null }) {
     setOrders(stored.orders);
     setBook(stored.book);
     setReady(true);
-  }, [catalogKey, key, pendingKey, setAvailabilityPending, setBook, setSoldOut]);
+  }, [
+    catalogKey,
+    key,
+    pendingKey,
+    setAvailabilityPending,
+    setBook,
+    setOrders,
+    setReady,
+    setSoldOut,
+  ]);
   useEffect(() => {
     const timer = setInterval(() => tick(new Date()), 10000);
     const retry = setInterval(() => {
@@ -239,9 +266,7 @@ function Register({ session }: { session: BranchSession | null }) {
   }, [loadCatalog, restoreRegister]);
   useEffect(() => {
     if (!ready) return;
-    saveStore(key, book, orders).catch(() =>
-      setError("บันทึกบิลที่ค้างไว้ไม่สำเร็จ"),
-    );
+    saveStore(key, book, orders).catch(() => setError("บันทึกบิลที่ค้างไว้ไม่สำเร็จ"));
   }, [book, key, orders, ready]);
   useEffect(() => {
     if (!ready) return;
@@ -249,7 +274,6 @@ function Register({ session }: { session: BranchSession | null }) {
     let saved = false;
     async function upload() {
       if (!active || saved) return;
-      setRegisterPending(true);
       if (syncingRegister.current) return;
       syncingRegister.current = true;
       try {
@@ -258,6 +282,8 @@ function Register({ session }: { session: BranchSession | null }) {
         if (active) setRegisterPending(false);
       } catch {
         // Keep the current local sale and retry while this register is open.
+        // Only a failed send is worth telling the cashier about.
+        if (active) setRegisterPending(true);
       } finally {
         syncingRegister.current = false;
       }
@@ -276,6 +302,13 @@ function Register({ session }: { session: BranchSession | null }) {
       setError("บันทึกรายการของหมดไม่สำเร็จ"),
     );
   }, [soldOut, soldKey, ready]);
+  function order() {
+    if (!ready) return;
+    // The kitchen needs to know where it goes.
+    if (!table) return go("tables");
+    // Stay on this page: only the lines change from waiting to ordered.
+    setBook(markOrdered);
+  }
   function pay(choice?: Choice) {
     if (!allowed(session, "pos.checkout")) {
       setError("ไม่มีสิทธิ์ชำระเงิน");
@@ -288,7 +321,12 @@ function Register({ session }: { session: BranchSession | null }) {
     if (choice && "people" in choice) {
       const total = shareOf(bill, choice.people);
       const done = bill?.split?.done ?? 0;
-      setAfter({ rest: [], owed: dueOf(bill) - total, left: choice.people, discount });
+      setAfter({
+        rest: [],
+        owed: dueOf(bill) - total,
+        left: choice.people,
+        discount,
+      });
       setSale({
         ...sale,
         items,
@@ -303,7 +341,12 @@ function Register({ session }: { session: BranchSession | null }) {
       );
       const off = discountNow(discount, split.paid, split.rest);
       const kept = discount - off;
-      setAfter({ rest: split.rest, owed: subtotal(split.rest) - kept, left: 0, discount: kept });
+      setAfter({
+        rest: split.rest,
+        owed: subtotal(split.rest) - kept,
+        left: 0,
+        discount: kept,
+      });
       setSale({
         ...sale,
         items: split.paid,
@@ -335,7 +378,10 @@ function Register({ session }: { session: BranchSession | null }) {
       const remaining = after.left
         ? payShare(book, order.total, after.left, order.id)
         : updateBill(book, { items: after.rest, discount: after.discount });
-      const next = after.left || after.rest.length ? remaining : { ...remaining, table: "" };
+      const next =
+        after.left || after.rest.length
+          ? remaining
+          : { ...remaining, table: "" };
       await saveStore(key, next, history);
       setOrders(history);
       setSale(order);
@@ -348,307 +394,125 @@ function Register({ session }: { session: BranchSession | null }) {
       setBusy(false);
     }
   }
-  // Returns a message to show when the sale could not be voided.
-  async function cancelSale(id: string, reason: string) {
-    if (!allowed(session, "pos.void")) return "ไม่มีสิทธิ์ยกเลิกบิล";
-    if (lock.current || !ready) return "ระบบกำลังบันทึก กรุณาลองอีกครั้ง";
-    lock.current = true;
-    try {
-      if (session) {
-        const current = await readSession();
-        if (
-          current.user.id !== session.user.id ||
-          salesKey(current) !== key ||
-          !allowed(current, "pos.void")
-        )
-          return "สิทธิ์หรือสาขาเปลี่ยนไป กรุณาเปิดแอปใหม่";
-      }
-      const next = voidSale(orders, book, id, {
-        time: Date.now(),
-        reason: reason.trim(),
-        by: session ? session.user.name : "ลุงสมชาย",
-      });
-      if (
-        voidBlocked(
-          orders,
-          book.bills,
-          orders.find((o) => o.id === id)!,
-        )
-      )
-        return "ยกเลิกไม่ได้: ให้ปิดบิลที่จ่ายค้างไว้ก่อน";
-      if (next.orders === orders) return "";
-      // Saved together: the record and what the open bill owes must agree.
-      await saveStore(key, next.book, next.orders);
-      setOrders(next.orders);
-      setBook(next.book);
-      return "";
-    } catch {
-      return "ยกเลิกบิลไม่สำเร็จ กรุณาลองอีกครั้ง";
-    } finally {
-      lock.current = false;
-    }
-  }
   const checkout = sale && page === "pay";
   return (
     <Theme.Provider value={c}>
-      <View style={{ flex: 1, backgroundColor: c.bg }}>
+      <View style={{ flex: 1, flexDirection: "row", backgroundColor: c.bg }}>
         {!checkout && (
-          <TopBar>
-            <View
-              style={{
-                backgroundColor: orange,
-                borderRadius: radii.lg,
-                padding: spacing.sm,
-              }}
-            >
-              <Soup color={colors.surface} />
-            </View>
-            {width >= 600 && (
-              <T color={colors.surface} b size={compact ? 15 : 19}>
-                ก๋วยเตี๋ยวป๊อกป๊อก
-              </T>
-            )}
-            {width >= 1200 && (
-              <View
-                style={{
-                  backgroundColor: colors.successDarkBg,
-                  borderColor: colors.successDarkBorder,
-                  borderWidth: 1,
-                  borderRadius: radii.pill,
-                  paddingHorizontal: spacing.md,
-                  paddingVertical: spacing.xs,
-                }}
-              >
-                <T color={colors.successDarkDot} b>
-                  ● เปิดร้าน
-                </T>
-              </View>
-            )}
-            <ScrollView
-              style={{ flex: 1 }}
-              horizontal
-              showsHorizontalScrollIndicator={false}
-              contentContainerStyle={{
-                ...row,
-                flexGrow: 1,
-                justifyContent: compact ? "flex-start" : "center",
-              }}
-            >
-              {!checkout &&
-                [
-                  ["dashboard", "Dashboard"],
-                  ["menu", "Menu"],
-                  ["tables", compact ? "โต๊ะ" : "โต๊ะ (Tables)"],
-                ]
-                  .filter(([id]) => id !== "dashboard" || canReport)
-                  .map(([id, label]) => (
-                    <Btn
-                      plain
-                      key={id}
-                      style={{
-                        minHeight: 44,
-                        paddingHorizontal: compact ? 8 : 12,
-                        backgroundColor:
-                          (page || "menu") === id
-                            ? colors.primarySoft
-                            : "transparent",
-                      }}
-                      on={() => go(id)}
-                    >
-                      <T
-                        b
-                        color={
-                          (page || "menu") === id
-                            ? colors.primaryPressed
-                            : colors.surface
-                        }
-                      >
-                        {label}
-                      </T>
-                    </Btn>
-                  ))}
-            </ScrollView>
-            {width >= 1150 && (
-              <View
-                style={{
-                  backgroundColor: colors.navbarPill,
-                  borderRadius: radii.lg,
-                  paddingHorizontal: spacing.md,
-                  paddingVertical: spacing.sm,
-                }}
-              >
-                <T color={colors.surface}>
-                  {time.toLocaleDateString("th-TH", {
-                    day: "numeric",
-                    month: "short",
-                    year: "numeric",
-                  })}{" "}
-                  ·{" "}
-                  {time.toLocaleTimeString("en-GB", {
-                    hour: "2-digit",
-                    minute: "2-digit",
-                  })}
-                </T>
-              </View>
-            )}
-            {!compact && (
-              <Btn
-                plain
-                label="โหลดข้อมูลใหม่"
-                disabled={refreshing}
-                style={{ width: 44, minHeight: 44, paddingHorizontal: 0 }}
-                on={reload}
-              >
-                <RefreshCw color={colors.surface} size={20} />
-              </Btn>
-            )}
-            <Btn
-              style={{ width: 44, minHeight: 44, paddingHorizontal: 0 }}
-              plain
-              label="สลับธีม"
-              on={() => toggle(!dark)}
-            >
-              {dark ? (
-                <Sun color={colors.surface} />
-              ) : (
-                <Moon color={colors.surface} />
-              )}
-            </Btn>
-            {!compact && !checkout && canReport && (
-              <Btn
-                plain
-                style={{ width: 44, minHeight: 44, paddingHorizontal: 0 }}
-                label="ดูยอดขายล่าสุด"
-                on={() => go("dashboard")}
-              >
-                <Bell color={colors.surface} />
-                {orders.some((o) => !o.voided) && (
-                  <View
-                    style={{
-                      position: "absolute",
-                      right: 8,
-                      top: 8,
-                      width: 8,
-                      height: 8,
-                      borderRadius: 4,
-                      backgroundColor: colors.danger,
-                    }}
-                  />
-                )}
-              </Btn>
-            )}
-            <View
-              style={{
-                width: 36,
-                height: 36,
-                borderRadius: radii.pill,
-                backgroundColor: colors.primarySoft,
-                alignItems: "center",
-                justifyContent: "center",
-              }}
-            >
-              <T b color={navy}>
-                {session ? session.user.name.slice(0, 2) : "สม"}
-              </T>
-            </View>
-            {width >= 800 && (
-              <T b color={colors.surface}>
-                {session
-                  ? session.user.name + " (" + session.user.role.name + ")"
-                  : compact
-                    ? "ลุงสมชาย"
-                    : "ลุงสมชาย (เจ้าของร้าน)"}
-              </T>
-            )}
-          </TopBar>
+          <SideBar
+            width={sideWidth(width)}
+            tabs={tabs}
+            current={current.id}
+            onTab={go}
+            time={time}
+            refreshing={refreshing}
+            onRefresh={reload}
+            dark={dark}
+            onTheme={() => toggle(!dark)}
+            initials={session ? session.user.name.slice(0, 2) : "สม"}
+          />
         )}
-        {!!error && <T color={colors.danger}>{error}</T>}
-        {registerPending && <T color={c.muted}>รอซิงก์บิลและยอดขาย</T>}
-        {availabilityPending && <T color={c.muted}>รอซิงก์สถานะของหมด</T>}
-        <Entrance key={checkout ? "pay" : page || "menu"}>
-          {checkout ? (
-            <Checkout
-              order={sale}
-              receipt={!!sale.method}
-              remaining={after.owed}
-              busy={busy}
-              confirm={confirm}
-              back={() => {
-                setSale(null);
-                setError("");
-                menu();
-              }}
-            />
-          ) : page === "dashboard" && canReport ? (
-            <Dashboard
-              orders={orders}
-              book={book}
-              canVoid={allowed(session, "pos.void")}
-              onVoid={cancelSale}
-              onMenu={menu}
-            />
-          ) : page === "tables" ? (
-            <Overview
-              book={book}
-              onMenu={menu}
-              onTable={(t) => {
-                setBook((b) => switchTable(b, t));
-                menu();
-              }}
-              onUnmerge={(key) => setBook((b) => unmergeTables(b, key))}
-              onMove={(from, to) => setBook((b) => moveTable(b, from, to))}
-              onMerge={(tables) => {
-                setBook((b) => mergeTables(b, tables));
-                menu();
-              }}
-            />
-          ) : (
-            <Menu
-              items={items}
-              setItems={(next, editedIndex) =>
-                setBook((b) =>
-                  canChange(b.bills[b.table]?.items ?? [], next, soldOut)
-                    ? updateBill(b, { items: next }, editedIndex)
-                    : b,
-                )
-              }
-              soldOut={soldOut}
-              toggleSold={(id) => {
-                if (!ready) return;
-                const willBeSoldOut = !soldOut.includes(id);
-                setSoldOut((list) => toggleSoldOut(list, id));
-                const target = liveCatalog.items.find(
-                  (item) => item.productId === id,
-                );
-                if (target?.remoteId) {
-                  pendingAvailability.current[target.remoteId] = !willBeSoldOut;
-                  setAvailabilityPending(true);
-                  void AsyncStorage.setItem(
-                    pendingKey,
-                    JSON.stringify(pendingAvailability.current),
-                  ).then(() => loadCatalog()).catch(() =>
-                    setError("บันทึกสถานะของหมดในเครื่องไม่สำเร็จ"),
-                  );
+        <View style={{ flex: 1 }}>
+          <Entrance key={checkout ? "pay" : page || "menu"}>
+            {checkout ? (
+              <Checkout
+                order={sale}
+                receipt={!!sale.method}
+                remaining={after.owed}
+                busy={busy}
+                confirm={confirm}
+                back={() => {
+                  setSale(null);
+                  setError("");
+                  menu();
+                }}
+              />
+            ) : page === "tables" ? (
+              <Overview
+                book={book}
+                onMenu={menu}
+                onTable={(t) => {
+                  setBook((b) => switchTable(b, t));
+                  menu();
+                }}
+                onUnmerge={(key) => setBook((b) => unmergeTables(b, key))}
+                onMove={(from, to) => setBook((b) => moveTable(b, from, to))}
+                onMerge={(tables) => {
+                  setBook((b) => mergeTables(b, tables));
+                  menu();
+                }}
+              />
+            ) : (
+              <Menu
+                items={items}
+                setItems={(next, editedIndex) =>
+                  setBook((b) =>
+                    canChange(b.bills[b.table]?.items ?? [], next, soldOut)
+                      ? updateBill(b, { items: next }, editedIndex)
+                      : b,
+                  )
                 }
+                soldOut={soldOut}
+                toggleSold={(id) => {
+                  if (!ready) return;
+                  const willBeSoldOut = !soldOut.includes(id);
+                  setSoldOut((list) => toggleSoldOut(list, id));
+                  const target = liveCatalog.items.find(
+                    (item) => item.productId === id,
+                  );
+                  if (target?.remoteId) {
+                    pendingAvailability.current[target.remoteId] =
+                      !willBeSoldOut;
+                    setAvailabilityPending(true);
+                    void AsyncStorage.setItem(
+                      pendingKey,
+                      JSON.stringify(pendingAvailability.current),
+                    )
+                      .then(() => loadCatalog())
+                      .catch(() => setError("บันทึกสถานะของหมดในเครื่องไม่สำเร็จ"));
+                  }
+                }}
+                menuItems={liveCatalog.items}
+                menuCategories={liveCatalog.categories}
+                categoryOfId={liveCatalog.categoryOfId}
+                sourceStatus={catalogStatus}
+                discount={discount}
+                bill={book.bills[table]}
+                setDiscount={(n) =>
+                  setBook((b) => updateBill(b, { discount: n }))
+                }
+                table={table}
+                setTable={(t) => setBook((b) => switchTable(b, t))}
+                choose={() => go("tables")}
+                order={order}
+                pay={(choice) => {
+                  if (ready) pay(choice);
+                }}
+              />
+            )}
+          </Entrance>
+          {/* Floats over the page: a notice must never push it around. */}
+          {!!(error || registerPending || availabilityPending) && (
+            <View
+              pointerEvents="none"
+              style={{
+                position: "absolute",
+                top: spacing.sm,
+                alignSelf: "center",
+                backgroundColor: c.panel,
+                borderColor: c.line,
+                borderWidth: 1,
+                borderRadius: radii.pill,
+                paddingHorizontal: spacing.lg,
+                paddingVertical: spacing.xs,
               }}
-              menuItems={liveCatalog.items}
-              menuCategories={liveCatalog.categories}
-              categoryOfId={liveCatalog.categoryOfId}
-              sourceStatus={catalogStatus}
-              discount={discount}
-              bill={book.bills[table]}
-              setDiscount={(n) =>
-                setBook((b) => updateBill(b, { discount: n }))
-              }
-              table={table}
-              setTable={(t) => setBook((b) => switchTable(b, t))}
-              choose={() => go("tables")}
-              pay={(choice) => {
-                if (ready) pay(choice);
-              }}
-            />
+            >
+              {!!error && <T color={colors.danger}>{error}</T>}
+              {registerPending && <T color={c.muted}>รอซิงก์บิลและยอดขาย</T>}
+              {availabilityPending && <T color={c.muted}>รอซิงก์สถานะของหมด</T>}
+            </View>
           )}
-        </Entrance>
+        </View>
       </View>
     </Theme.Provider>
   );

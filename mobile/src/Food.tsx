@@ -29,7 +29,7 @@ export default function Food({
     return (
       <Image
         source={{ uri: imageUrl }}
-        resizeMode="cover"
+        resizeMode="contain"
         style={
           fill
             ? { width: "100%", height: "100%" }

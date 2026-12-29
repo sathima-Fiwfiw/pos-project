@@ -22,7 +22,7 @@ import { Btn, T, Qty, spread, row, regular, orange, useTheme } from "./ui";
 import Food from "./Food";
 import Customize from "./Customize";
 import SplitBill, { type Choice } from "./SplitBill";
-import { dueOf, sameLine, type Bill } from "./bills";
+import { waitingQty, dueOf, sameLine, type Bill } from "./bills";
 type Props = {
   items: Line[];
   setItems: (lines: Line[], editedIndex?: number) => void;
@@ -31,6 +31,7 @@ type Props = {
   table: string;
   setTable: (t: string) => void;
   choose: () => void;
+  order: () => void;
   pay: (choice?: Choice) => void;
   bill?: Bill;
   soldOut: number[];
@@ -49,6 +50,7 @@ export default function Menu({
   setTable,
   choose,
   pay,
+  order,
   bill,
   soldOut,
   toggleSold,
@@ -70,7 +72,8 @@ export default function Menu({
   const [gridWidth, setGridWidth] = useState(0);
   const scroll = useRef<ComponentRef<typeof ScrollView>>(null);
   const cartOffset = useRef(0);
-  const available = gridWidth || width - padding * 2 - (portrait ? 0 : cartWidth);
+  const available =
+    gridWidth || width - padding * 2 - (portrait ? 0 : cartWidth);
   const minTileWidth = width < 600 ? 144 : 190;
   const columns = Math.max(
     1,
@@ -78,9 +81,11 @@ export default function Menu({
   );
   const tileWidth = Math.floor((available - (columns - 1) * gridGap) / columns);
   const [query, search] = useState("");
-  const [category, select] = useState(1);
+  const [category, select] = useState(0);
   const [marking, setMarking] = useState(false);
-  const [availabilityFilter, setAvailabilityFilter] = useState<"all" | "sold" | "open">("all");
+  const [availabilityFilter, setAvailabilityFilter] = useState<
+    "all" | "sold" | "open"
+  >("all");
   const [editing, setEditing] = useState<{
     line: Line;
     index: number;
@@ -110,18 +115,36 @@ export default function Menu({
         getCategoryIndex(p.productId) === safeCategory) &&
       p.name.includes(query.trim()),
   );
-  const availableCount = products.filter((p) => !soldOut.includes(p.productId)).length;
-  const visibleProducts = marking && availabilityFilter !== "all"
-    ? products.filter((p) => soldOut.includes(p.productId) === (availabilityFilter === "sold"))
-    : products;
+  const availableCount = products.filter(
+    (p) => !soldOut.includes(p.productId),
+  ).length;
+  const visibleProducts =
+    marking && availabilityFilter !== "all"
+      ? products.filter(
+          (p) =>
+            soldOut.includes(p.productId) === (availabilityFilter === "sold"),
+        )
+      : products;
   const tall = portrait && width >= 700;
   const count = items.length;
   const amount = subtotal(items);
   const paid = bill?.paid ?? 0;
   const due = dueOf(bill);
+  const waiting = waitingQty(items);
   function change(index: number, line: Line) {
-    if (index >= 0)
-      return setItems(items.map((v, i) => (i === index ? line : v)), index);
+    if (index >= 0) {
+      // A different recipe has to be ordered again; fewer units cancel the rest.
+      const sent =
+        line.detail === items[index].detail
+          ? Math.min(line.sent ?? 0, line.qty)
+          : 0;
+      const next: Line = { ...line, sent };
+      if (!sent) delete next.sent;
+      return setItems(
+        items.map((v, i) => (i === index ? next : v)),
+        index,
+      );
+    }
     const match = items.findIndex((item) => sameLine(item, line));
     if (match < 0) setItems([...items, line]);
     else change(match, { ...line, qty: items[match].qty + line.qty });
@@ -246,11 +269,13 @@ export default function Menu({
       </View>
       {marking && (
         <View style={{ ...row, flexWrap: "wrap" }}>
-          {([
-            ["all", "ทุกสถานะ", products.length],
-            ["open", "เปิดขาย", availableCount],
-            ["sold", "ของหมด", products.length - availableCount],
-          ] as const).map(([value, label, total]) => (
+          {(
+            [
+              ["all", "ทุกสถานะ", products.length],
+              ["open", "เปิดขาย", availableCount],
+              ["sold", "ของหมด", products.length - availableCount],
+            ] as const
+          ).map(([value, label, total]) => (
             <Btn
               key={value}
               active={availabilityFilter === value}
@@ -304,9 +329,14 @@ export default function Menu({
               >
                 <View
                   style={{
-                    height: Math.max(96, Math.min(240, Math.round(tileWidth * 0.6))),
+                    height: Math.max(
+                      96,
+                      Math.min(280, Math.round(tileWidth * 0.75)),
+                    ),
                     width: "100%",
-                    backgroundColor: colors.thumbBg,
+                    backgroundColor: p.imageUrl
+                      ? colors.surface
+                      : colors.thumbBg,
                     alignItems: "center",
                     justifyContent: "center",
                     overflow: "hidden",
@@ -448,7 +478,11 @@ export default function Menu({
           );
         })}
         {!visibleProducts.length && (
-          <T>{products.length && availabilityFilter === "sold" ? "ไม่มีเมนูที่หมด" : "ไม่พบเมนู"}</T>
+          <T>
+            {products.length && availabilityFilter === "sold"
+              ? "ไม่มีเมนูที่หมด"
+              : "ไม่พบเมนู"}
+          </T>
         )}
       </View>
     </View>
@@ -575,6 +609,15 @@ export default function Menu({
             </View>
             <View style={{ flex: 1 }}>
               <T b>{line.name}</T>
+              {waitingQty([line]) ? (
+                <T b size={13} color={orange}>
+                  รอสั่ง × {waitingQty([line])}
+                </T>
+              ) : (
+                <T b size={13} color={colors.success}>
+                  สั่งแล้ว
+                </T>
+              )}
               {soldOut.includes(line.productId) && (
                 <T b size={13} color={colors.danger}>
                   ของหมด · เพิ่มจำนวนไม่ได้
@@ -736,10 +779,23 @@ export default function Menu({
           {paid ? "เก็บคนถัดไป" : "แยกบิล / หารเท่า"}
         </Btn>
       )}
+      {/* Always in place, so nothing below it moves when the order goes in. */}
+      <Btn
+        disabled={!waiting}
+        style={{ minHeight: 56, flexGrow: 1 }}
+        active={!!waiting}
+        on={order}
+      >
+        {waiting
+          ? "สั่งอาหาร " + waiting + " รายการ"
+          : items.length
+            ? "✓ สั่งอาหารแล้ว"
+            : "สั่งอาหาร"}
+      </Btn>
       <Btn
         disabled={!items.length}
         style={{ minHeight: 56, flexGrow: 1 }}
-        active
+        active={!waiting}
         on={() => pay()}
       >
         {(paid ? "จ่ายที่เหลือ " : "ชำระเงิน ") + money(due)}

@@ -9,6 +9,7 @@ import {
   Utensils,
 } from "lucide-react-native";
 import { money, subtotal } from "./model";
+import { sideWidth } from "./SideBar";
 import { dueOf, keyFor, type Book } from "./bills";
 import { Feedback, Reveal } from "./Motion";
 import { colors, radii, shadows, spacing } from "./theme/tokens";
@@ -32,7 +33,9 @@ export default function Tables({
   onMenu,
 }: Props) {
   const c = useTheme();
-  const { width } = useWindowDimensions();
+  const screen = useWindowDimensions().width;
+  // Room left beside the sidebar.
+  const width = screen - sideWidth(screen);
   const compact = width < 480;
   const padding = compact ? spacing.md : spacing.xxl;
   const columns = compact ? 2 : width < 700 ? 3 : 4;
@@ -172,13 +175,13 @@ export default function Tables({
                           ? "รวมกับ " + others.join(", ")
                           : joining && !bill
                             ? "ไม่มีบิลให้รวม"
-                          : moving?.from && !bill
-                            ? "ย้ายมาที่นี่"
-                            : on
-                              ? "เลือกอยู่"
-                              : bill
-                                ? "มีบิลค้าง"
-                                : "แตะเพื่อเลือก"}
+                            : moving?.from && !bill
+                              ? "ย้ายมาที่นี่"
+                              : on
+                                ? "เลือกอยู่"
+                                : bill
+                                  ? "มีบิลค้าง"
+                                  : "แตะเพื่อเลือก"}
                     </T>
                   </View>
                 </Feedback>

@@ -397,22 +397,6 @@ test("only tables with a bill can be joined, and at least two bills", () => {
   assert.equal(mergeTables(group, ["1", "2"]), group); // one bill already
 });
 
-test("dashboard counts a shared bill's dishes once and skips voided sales", async () => {
-  const { dayStats } = await import("../src/bills.ts");
-  const line = { productId: 1, name: "noodle", price: 50, qty: 2, detail: "", options: [], note: "" };
-  const at = new Date(2026, 0, 1, 12).getTime();
-  const sale = { time: at, table: "1", items: [line], discount: 0, method: "cash" };
-  const stats = dayStats([
-    // A dish is added between the two shares; the bill still counts once.
-    { ...sale, id: "a", items: [{ ...line, qty: 1 }], total: 25, share: "x 1/2" },
-    { ...sale, id: "b", total: 75, share: "x 2/2", paidBefore: 25 },
-    { ...sale, id: "d", total: 100, voided: { time: at, reason: "x", by: "y" } },
-  ]);
-  assert.deepEqual(stats.top, [{ name: "noodle", qty: 2 }]);
-  assert.deepEqual(stats.hours, { 12: 100 });
-  assert.deepEqual(stats.methods, { cash: { total: 100, count: 2 } });
-});
-
 test("an itemised split shares the discount by price and keeps the total", async () => {
   const { discountNow, takeLines, updateBill, dueOf } = await import("../src/bills.ts");
   const line = (productId, price) => ({ productId, name: "p" + productId, price, qty: 1, detail: "", options: [], note: "" });
@@ -434,4 +418,19 @@ test("an itemised split shares the discount by price and keeps the total", async
     book = updateBill(book, { items: rest, discount: discount - off });
   }
   assert.equal(total, 50);
+});
+
+test("ordering marks what the kitchen has, and later additions wait again", async () => {
+  const { markOrdered, waitingQty, takeLines, updateBill, mergeTables, unmergeTables } = await import("../src/bills.ts");
+  const line = (qty) => ({ productId: 1, name: "p", price: 50, qty, detail: "", options: [], note: "" });
+  let book = markOrdered({ table: "1", bills: { 1: { items: [line(2)], discount: 0 } } });
+  assert.equal(waitingQty(book.bills["1"].items), 0);
+  book = updateBill(book, { items: [{ ...book.bills["1"].items[0], qty: 3 }] });
+  assert.equal(waitingQty(book.bills["1"].items), 1);
+  // Paying for two takes the two already ordered; the third still waits.
+  assert.equal(waitingQty(takeLines(book.bills["1"].items, [2]).rest), 1);
+  // Joining and splitting the tables again keeps each table's status.
+  book.bills["2"] = { items: [line(1)], discount: 0 };
+  const apart = unmergeTables(mergeTables(book, ["1", "2"]), "1+2");
+  assert.equal(waitingQty([...apart.bills["1"].items, ...apart.bills["2"].items]), 2);
 });
