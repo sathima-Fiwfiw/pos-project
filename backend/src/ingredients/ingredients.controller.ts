@@ -1,4 +1,4 @@
-import { Body, Controller, Get, Param, Patch, Post } from '@nestjs/common';
+import { Body, Controller, Delete, Get, Param, Patch, Post } from '@nestjs/common';
 import { ApiTags } from '@nestjs/swagger';
 import {
   IngredientsService,
@@ -28,5 +28,10 @@ export class IngredientsController {
   @Patch(':id')
   update(@Param('id') id: string, @Body() body: Partial<SaveIngredientInput>) {
     return this.ingredientsService.update(id, body);
+  }
+
+  @Delete(':id')
+  remove(@Param('id') id: string) {
+    return this.ingredientsService.remove(id);
   }
 }

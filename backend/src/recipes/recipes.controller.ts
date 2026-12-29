@@ -1,6 +1,10 @@
-import { Body, Controller, Get, Param, Put } from '@nestjs/common';
+import { Body, Controller, Get, Param, Post, Put } from '@nestjs/common';
 import { ApiTags } from '@nestjs/swagger';
-import { RecipesService, type RecipeItemInput } from './recipes.service.js';
+import {
+  RecipesService,
+  type ImportRecipeInput,
+  type RecipeItemInput,
+} from './recipes.service.js';
 
 @ApiTags('recipes')
 @Controller('recipes')
@@ -10,6 +14,11 @@ export class RecipesController {
   @Get()
   findAll() {
     return this.recipesService.findAll();
+  }
+
+  @Post('import')
+  importBulk(@Body() body: { items: ImportRecipeInput[] }) {
+    return this.recipesService.importBulk(body?.items ?? []);
   }
 
   @Put(':productId')

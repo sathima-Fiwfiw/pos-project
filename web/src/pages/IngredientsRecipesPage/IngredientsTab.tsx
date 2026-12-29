@@ -17,6 +17,7 @@ interface IngredientsTabProps {
   ingredients: Ingredient[];
   recipes: MenuRecipe[];
   onSaveIngredient: (ingredient: Ingredient, isNew: boolean) => void;
+  onDeleteIngredient: (ingredient: Ingredient) => Promise<void>;
   onImportIngredients: (items: ImportedIngredientRow[]) => Promise<void>;
 }
 
@@ -43,10 +44,12 @@ export function IngredientsTab({
   ingredients,
   recipes,
   onSaveIngredient,
+  onDeleteIngredient,
   onImportIngredients,
 }: IngredientsTabProps) {
   const [searchQuery, setSearchQuery] = useState('');
   const [importOpen, setImportOpen] = useState(false);
+  const [deleteTarget, setDeleteTarget] = useState<Ingredient | null>(null);
   const [drawerOpen, setDrawerOpen] = useState(false);
   const [mode, setMode] = useState<'edit' | 'create'>('edit');
   const [selectedId, setSelectedId] = useState<string | null>(
@@ -77,6 +80,22 @@ export function IngredientsTab({
     if (!q) return ingredients;
     return ingredients.filter((ing) => ing.name.toLowerCase().includes(q));
   }, [ingredients, searchQuery]);
+
+  const editingIngredient = useMemo(
+    () => ingredients.find((ing) => ing.id === selectedId) ?? null,
+    [ingredients, selectedId]
+  );
+
+  const handleConfirmDelete = async () => {
+    if (!deleteTarget) return;
+    const target = deleteTarget;
+    setDeleteTarget(null);
+    if (selectedId === target.id) {
+      setDrawerOpen(false);
+      setSelectedId(null);
+    }
+    await onDeleteIngredient(target);
+  };
 
   const handleOpenEdit = (ing: Ingredient) => {
     setMode('edit');
@@ -216,13 +235,22 @@ export function IngredientsTab({
                       className="pcol-actions"
                       onClick={(e) => e.stopPropagation()}
                     >
-                      <button
-                        type="button"
-                        className="action-btn action-btn--edit"
-                        onClick={() => handleOpenEdit(ing)}
-                      >
-                        แก้ไข
-                      </button>
+                      <div className="cell-actions">
+                        <button
+                          type="button"
+                          className="action-btn action-btn--edit"
+                          onClick={() => handleOpenEdit(ing)}
+                        >
+                          แก้ไข
+                        </button>
+                        <button
+                          type="button"
+                          className="action-btn action-btn--delete"
+                          onClick={() => setDeleteTarget(ing)}
+                        >
+                          ลบ
+                        </button>
+                      </div>
                     </td>
                   </tr>
                 );
@@ -337,19 +365,70 @@ export function IngredientsTab({
                 )}
               </div>
 
-              <div className="drawer-panel__footer">
-                <button
-                  type="button"
-                  className="btn btn--secondary"
-                  onClick={() => setDrawerOpen(false)}
-                >
-                  ยกเลิก
-                </button>
-                <button type="submit" className="btn btn--primary">
-                  บันทึก
-                </button>
+              <div className="drawer-panel__footer drawer-panel__footer--split">
+                {mode === 'edit' && editingIngredient ? (
+                  <button
+                    type="button"
+                    className="btn-inline btn-inline--danger"
+                    onClick={() => setDeleteTarget(editingIngredient)}
+                  >
+                    ลบวัตถุดิบนี้
+                  </button>
+                ) : (
+                  <span />
+                )}
+                <div className="drawer-footer-right">
+                  <button
+                    type="button"
+                    className="btn btn--secondary"
+                    onClick={() => setDrawerOpen(false)}
+                  >
+                    ยกเลิก
+                  </button>
+                  <button type="submit" className="btn btn--primary">
+                    บันทึก
+                  </button>
+                </div>
               </div>
             </form>
+          </div>
+        </div>
+      )}
+
+      {deleteTarget && (
+        <div
+          className="modal-backdrop"
+          role="dialog"
+          aria-modal="true"
+          aria-labelledby="delete-ingredient-title"
+        >
+          <div className="modal-card">
+            <h3 id="delete-ingredient-title" className="modal-card__title">
+              ยืนยันการลบวัตถุดิบ
+            </h3>
+            <p className="modal-card__desc">
+              ต้องการลบวัตถุดิบ <strong>“{deleteTarget.name}”</strong>{' '}
+              {(usageCountMap[deleteTarget.id] ?? 0) > 0
+                ? `(กำลังใช้อยู่ในสูตรอาหาร ${usageCountMap[deleteTarget.id]} เมนู และจะถูกนำออกจากสูตรเหล่านั้นด้วย)`
+                : ''}
+              ใช่หรือไม่?
+            </p>
+            <div className="modal-card__actions">
+              <button
+                type="button"
+                className="btn btn--secondary"
+                onClick={() => setDeleteTarget(null)}
+              >
+                ยกเลิก
+              </button>
+              <button
+                type="button"
+                className="btn btn--danger"
+                onClick={() => void handleConfirmDelete()}
+              >
+                ลบวัตถุดิบ
+              </button>
+            </div>
           </div>
         </div>
       )}

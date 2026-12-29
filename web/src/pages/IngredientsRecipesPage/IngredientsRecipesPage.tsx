@@ -1,6 +1,9 @@
 import { useCallback, useEffect, useState } from 'react';
 import { api } from '../../lib/api';
-import type { ImportedIngredientRow } from '../../lib/excel';
+import type {
+  ImportedIngredientRow,
+  ImportedRecipeRow,
+} from '../../lib/excel';
 import type { Ingredient, MenuRecipe, RecipeItem } from '../../types/recipe';
 import { IngredientsTab } from './IngredientsTab';
 import { RecipesTab } from './RecipesTab';
@@ -100,6 +103,20 @@ export function IngredientsRecipesPage({
     }
   };
 
+  const handleDeleteIngredient = async (ingredient: Ingredient) => {
+    try {
+      const updated = await api.delete<Ingredient[]>(
+        `/ingredients/${ingredient.id}`
+      );
+      setIngredients(updated);
+      const recData = await api.get<MenuRecipe[]>('/recipes');
+      setRecipes(recData);
+      showToast(`ลบวัตถุดิบ "${ingredient.name}" แล้ว`);
+    } catch {
+      showToast('ไม่สามารถลบวัตถุดิบได้');
+    }
+  };
+
   const handleImportIngredients = async (items: ImportedIngredientRow[]) => {
     const res = await api.post<{
       created: number;
@@ -112,6 +129,25 @@ export function IngredientsRecipesPage({
     if (res.created > 0) parts.push(`เพิ่มใหม่ ${res.created}`);
     if (res.updated > 0) parts.push(`อัปเดต ${res.updated}`);
     showToast(`นำเข้าวัตถุดิบสำเร็จ (${parts.join(', ') || '0'} รายการ)`);
+  };
+
+  const handleImportRecipes = async (items: ImportedRecipeRow[]) => {
+    const res = await api.post<{
+      updatedRecipes: number;
+      missingProductsCount: number;
+      missingIngredientsCount: number;
+      recipes: MenuRecipe[];
+    }>('/recipes/import', { items });
+    setRecipes(res.recipes);
+    const extras: string[] = [];
+    if (res.missingProductsCount > 0) {
+      extras.push(`ยังไม่พบเมนู ${res.missingProductsCount}`);
+    }
+    if (res.missingIngredientsCount > 0) {
+      extras.push(`ยังไม่พบวัตถุดิบ ${res.missingIngredientsCount}`);
+    }
+    const suffix = extras.length > 0 ? ` (${extras.join(', ')})` : '';
+    showToast(`นำเข้าสูตรอาหารสำเร็จ ${res.updatedRecipes} เมนู${suffix}`);
   };
 
   return (
@@ -171,12 +207,14 @@ export function IngredientsRecipesPage({
           selectedRecipeId={selectedRecipeId}
           onSelectRecipeId={setSelectedRecipeId}
           onSaveRecipeItems={(id, items) => void handleSaveRecipeItems(id, items)}
+          onImportRecipes={handleImportRecipes}
         />
       ) : (
         <IngredientsTab
           ingredients={ingredients}
           recipes={recipes}
           onSaveIngredient={(ing, isNew) => void handleSaveIngredient(ing, isNew)}
+          onDeleteIngredient={handleDeleteIngredient}
           onImportIngredients={handleImportIngredients}
         />
       )}

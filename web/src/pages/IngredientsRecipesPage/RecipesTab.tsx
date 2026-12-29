@@ -1,5 +1,21 @@
 import { useEffect, useMemo, useRef, useState } from 'react';
-import { CloseIcon, PlusIcon, SearchIcon } from '../../components/Icons';
+import {
+  CloseIcon,
+  PlusIcon,
+  SearchIcon,
+  UploadIcon,
+} from '../../components/Icons';
+import {
+  ExcelImportModal,
+  type ExcelColumn,
+} from '../../components/ExcelImportModal/ExcelImportModal';
+import {
+  downloadRecipesTemplate,
+  formatUnitCost,
+  parseRecipesSheet,
+  pickDefaultRecipeSheet,
+  type ImportedRecipeRow,
+} from '../../lib/excel';
 import type { Ingredient, MenuRecipe, RecipeItem } from '../../types/recipe';
 
 interface RecipesTabProps {
@@ -8,7 +24,27 @@ interface RecipesTabProps {
   selectedRecipeId: string;
   onSelectRecipeId: (id: string) => void;
   onSaveRecipeItems: (recipeId: string, items: RecipeItem[]) => void;
+  onImportRecipes: (items: ImportedRecipeRow[]) => Promise<void>;
 }
+
+const RECIPE_EXCEL_COLUMNS: ExcelColumn<ImportedRecipeRow>[] = [
+  { key: 'productName', label: 'ชื่อเมนู', render: (r) => r.productName },
+  {
+    key: 'count',
+    label: 'จำนวนวัตถุดิบ',
+    align: 'center',
+    render: (r) => `${r.ingredients.length} รายการ`,
+  },
+  {
+    key: 'preview',
+    label: 'ตัวอย่างส่วนผสม',
+    render: (r) =>
+      r.ingredients
+        .slice(0, 3)
+        .map((i) => `${i.name} ${i.quantity}${i.unit ? ` ${i.unit}` : ''}`)
+        .join(', ') + (r.ingredients.length > 3 ? ' ...' : ''),
+  },
+];
 
 export function RecipesTab({
   recipes,
@@ -16,8 +52,11 @@ export function RecipesTab({
   selectedRecipeId,
   onSelectRecipeId,
   onSaveRecipeItems,
+  onImportRecipes,
 }: RecipesTabProps) {
   const [menuSearch, setMenuSearch] = useState('');
+  const [ingSearch, setIngSearch] = useState('');
+  const [importOpen, setImportOpen] = useState(false);
   const activeRecipe =
     recipes.find((r) => r.id === selectedRecipeId) ?? recipes[0];
 
@@ -27,16 +66,22 @@ export function RecipesTab({
   const [draftForId, setDraftForId] = useState<string>(activeRecipe?.id ?? '');
   const [pickerOpen, setPickerOpen] = useState(false);
   const pickerRef = useRef<HTMLDivElement>(null);
+  const ingSearchInputRef = useRef<HTMLInputElement>(null);
 
   useEffect(() => {
     if (!pickerOpen) return;
+    ingSearchInputRef.current?.focus();
     const handleOutside = (e: MouseEvent) => {
       if (pickerRef.current && !pickerRef.current.contains(e.target as Node)) {
         setPickerOpen(false);
+        setIngSearch('');
       }
     };
     const handleKey = (e: KeyboardEvent) => {
-      if (e.key === 'Escape') setPickerOpen(false);
+      if (e.key === 'Escape') {
+        setPickerOpen(false);
+        setIngSearch('');
+      }
     };
     document.addEventListener('mousedown', handleOutside);
     document.addEventListener('keydown', handleKey);
@@ -88,8 +133,13 @@ export function RecipesTab({
 
   const availableToAdd = useMemo(() => {
     const usedIds = new Set(draftItems.map((i) => i.ingredientId));
-    return ingredients.filter((ing) => !usedIds.has(ing.id));
-  }, [ingredients, draftItems]);
+    const q = ingSearch.trim().toLowerCase();
+    return ingredients.filter(
+      (ing) =>
+        !usedIds.has(ing.id) &&
+        (!q || ing.name.toLowerCase().includes(q))
+    );
+  }, [ingredients, draftItems, ingSearch]);
 
   const handleQuantityChange = (ingredientId: string, rawValue: string) => {
     const num = Number.parseFloat(rawValue);
@@ -105,6 +155,7 @@ export function RecipesTab({
   const handleAddIngredient = (ingredientId: string) => {
     setDraftItems((prev) => [...prev, { ingredientId, quantity: 10 }]);
     setPickerOpen(false);
+    setIngSearch('');
   };
 
   const handleRemoveIngredient = (ingredientId: string) => {
@@ -116,7 +167,19 @@ export function RecipesTab({
   if (!activeRecipe) return null;
 
   return (
-    <div className="recipes-layout">
+    <div className="recipes-tab-wrap">
+      <div className="recipes-toolbar">
+        <button
+          type="button"
+          className="btn btn--secondary"
+          onClick={() => setImportOpen(true)}
+        >
+          <UploadIcon size={16} />
+          <span>นำเข้าสูตร Excel</span>
+        </button>
+      </div>
+
+      <div className="recipes-layout">
       {/* Left Menu Selector Card */}
       <aside className="card menu-selector-card" aria-label="เลือกเมนูเพื่อจัดการสูตร">
         <div className="menu-selector-card__body">
@@ -273,7 +336,7 @@ export function RecipesTab({
                       />
                     </td>
                     <td className="rcol-unit">{ing.unit}</td>
-                    <td className="rcol-unit-cost">฿{ing.unitCost.toFixed(2)}</td>
+                    <td className="rcol-unit-cost">{formatUnitCost(ing.unitCost)}</td>
                     <td className="rcol-total">฿{lineCost.toFixed(2)}</td>
                   </tr>
                 );
@@ -288,7 +351,10 @@ export function RecipesTab({
               type="button"
               className="btn-add-ing"
               aria-expanded={pickerOpen}
-              onClick={() => setPickerOpen((prev) => !prev)}
+              onClick={() => {
+                setPickerOpen((prev) => !prev);
+                setIngSearch('');
+              }}
             >
               <PlusIcon size={14} />
               <span>เพิ่มวัตถุดิบในสูตร</span>
@@ -296,25 +362,41 @@ export function RecipesTab({
 
             {pickerOpen && (
               <div className="ing-picker">
-                {availableToAdd.length === 0 ? (
-                  <span className="ing-picker__empty">
-                    เพิ่มวัตถุดิบที่มีทั้งหมดแล้ว
-                  </span>
-                ) : (
-                  availableToAdd.map((ing) => (
-                    <button
-                      key={ing.id}
-                      type="button"
-                      className="ing-picker__item"
-                      onClick={() => handleAddIngredient(ing.id)}
-                    >
-                      <span>{ing.name}</span>
-                      <span className="ing-picker__meta">
-                        ฿{ing.unitCost.toFixed(2)}/{ing.unit}
-                      </span>
-                    </button>
-                  ))
-                )}
+                <div className="ing-picker__search-wrap">
+                  <SearchIcon size={14} className="ing-picker__search-icon" />
+                  <input
+                    ref={ingSearchInputRef}
+                    type="search"
+                    className="ing-picker__search"
+                    placeholder="ค้นหาวัตถุดิบ..."
+                    aria-label="ค้นหาวัตถุดิบที่จะเพิ่มในสูตร"
+                    value={ingSearch}
+                    onChange={(e) => setIngSearch(e.target.value)}
+                  />
+                </div>
+                <div className="ing-picker__list">
+                  {availableToAdd.length === 0 ? (
+                    <span className="ing-picker__empty">
+                      {ingSearch.trim()
+                        ? 'ไม่พบวัตถุดิบที่ค้นหา'
+                        : 'เพิ่มวัตถุดิบที่มีทั้งหมดแล้ว'}
+                    </span>
+                  ) : (
+                    availableToAdd.map((ing) => (
+                      <button
+                        key={ing.id}
+                        type="button"
+                        className="ing-picker__item"
+                        onClick={() => handleAddIngredient(ing.id)}
+                      >
+                        <span>{ing.name}</span>
+                        <span className="ing-picker__meta">
+                          {formatUnitCost(ing.unitCost)}/{ing.unit}
+                        </span>
+                      </button>
+                    ))
+                  )}
+                </div>
               </div>
             )}
           </div>
@@ -343,6 +425,18 @@ export function RecipesTab({
           </div>
         </div>
       </section>
+      </div>
+
+      <ExcelImportModal
+        isOpen={importOpen}
+        title="นำเข้าสูตรอาหารจาก Excel"
+        columns={RECIPE_EXCEL_COLUMNS}
+        pickDefaultSheet={pickDefaultRecipeSheet}
+        parseSheet={parseRecipesSheet}
+        onDownloadTemplate={downloadRecipesTemplate}
+        onImport={onImportRecipes}
+        onClose={() => setImportOpen(false)}
+      />
     </div>
   );
 }

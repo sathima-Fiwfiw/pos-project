@@ -71,7 +71,7 @@ export function ProductsPage({
   onOpenRecipeForSku,
 }: ProductsPageProps) {
   const [products, setProducts] = useState<Product[]>([]);
-  const [categoryNames, setCategoryNames] = useState<string[]>([]);
+  const [categories, setCategories] = useState<Category[]>([]);
   const [loading, setLoading] = useState(true);
   const [loadError, setLoadError] = useState<string | null>(null);
   const [searchQuery, setSearchQuery] = useState('');
@@ -116,7 +116,7 @@ export function ProductsPage({
         api.get<Category[]>('/categories'),
       ]);
       setProducts(prodData);
-      setCategoryNames(catData.map((c) => c.name));
+      setCategories(catData);
     } catch {
       setLoadError(
         `เชื่อมต่อ Backend API (${api.baseUrl}) ไม่สำเร็จ กรุณารัน npm run start:dev ในโฟลเดอร์ backend`
@@ -129,6 +129,19 @@ export function ProductsPage({
   useEffect(() => {
     void fetchAll();
   }, [fetchAll]);
+
+  const categoryNames = useMemo(
+    () => categories.map((c) => c.name),
+    [categories]
+  );
+
+  const categoryColorMap = useMemo(() => {
+    const map: Record<string, string> = {};
+    for (const cat of categories) {
+      map[cat.name] = cat.badgeColor;
+    }
+    return map;
+  }, [categories]);
 
   const editingProduct = useMemo(
     () => products.find((p) => p.id === selectedId) ?? null,
@@ -263,7 +276,7 @@ export function ProductsPage({
     }>('/products/import', { items });
     setProducts(res.products);
     const catData = await api.get<Category[]>('/categories');
-    setCategoryNames(catData.map((c) => c.name));
+    setCategories(catData);
     setPage(1);
     const parts: string[] = [];
     if (res.created > 0) parts.push(`เพิ่มใหม่ ${res.created}`);
@@ -495,10 +508,12 @@ export function ProductsPage({
                 ) : (
                   pagedProducts.map((product) => {
                     const isSelected = drawerOpen && product.id === selectedId;
-                    const catStyle = PRODUCT_CATEGORY_STYLES[product.category] ?? {
-                      bg: '#F3F4F6',
-                      color: '#4B5563',
-                    };
+                    const badgeHex = categoryColorMap[product.category];
+                    const catStyle =
+                      PRODUCT_CATEGORY_STYLES[product.category] ??
+                      (badgeHex
+                        ? { bg: `${badgeHex}1A`, color: badgeHex }
+                        : { bg: '#F3F4F6', color: '#4B5563' });
                     return (
                       <tr
                         key={product.id}

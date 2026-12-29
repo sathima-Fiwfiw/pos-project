@@ -67,6 +67,14 @@ export class IngredientsService {
     return this.findAll();
   }
 
+  async remove(id: string) {
+    const current = await this.prisma.ingredient.findUnique({ where: { id } });
+    if (!current) throw new NotFoundException('ไม่พบวัตถุดิบ');
+
+    await this.prisma.ingredient.delete({ where: { id } });
+    return this.findAll();
+  }
+
   async importBulk(items: SaveIngredientInput[]) {
     if (!Array.isArray(items) || items.length === 0) {
       throw new BadRequestException('ไม่พบรายการวัตถุดิบสำหรับนำเข้า');

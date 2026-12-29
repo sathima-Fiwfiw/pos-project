@@ -15,6 +15,17 @@ export interface ImportedIngredientRow {
   stockQty: number;
 }
 
+export interface ImportedRecipeIngredient {
+  name: string;
+  quantity: number;
+  unit?: string;
+}
+
+export interface ImportedRecipeRow {
+  productName: string;
+  ingredients: ImportedRecipeIngredient[];
+}
+
 export interface ParsedExcelRow<T> {
   rowNumber: number;
   data: T;
@@ -156,6 +167,19 @@ export function pickDefaultIngredientSheet(sheetNames: string[]): string {
     (n: string) => n.includes('ราคาวัตถุดิบ'),
     (n: string) => n.includes('วัตถุดิบ'),
     (n: string) => n.toLowerCase().includes('ingredient'),
+  ];
+  for (const match of priorityMatchers) {
+    const found = sheetNames.find(match);
+    if (found) return found;
+  }
+  return sheetNames[0] ?? '';
+}
+
+export function pickDefaultRecipeSheet(sheetNames: string[]): string {
+  const priorityMatchers = [
+    (n: string) => n.includes('สูตรอาหาร'),
+    (n: string) => n.includes('สูตร'),
+    (n: string) => n.toLowerCase().includes('recipe'),
   ];
   for (const match of priorityMatchers) {
     const found = sheetNames.find(match);
@@ -539,6 +563,209 @@ export function parseIngredientsSheet(
   });
 }
 
+export function parseRecipesSheet(
+  workbook: XLSX.WorkBook,
+  sheetName: string
+): ParsedExcelRow<ImportedRecipeRow>[] {
+  const sheet = workbook.Sheets[sheetName];
+  if (!sheet) return [];
+
+  const matrix = XLSX.utils.sheet_to_json<unknown[]>(sheet, {
+    header: 1,
+    defval: '',
+    raw: true,
+  });
+
+  if (matrix.length < 2) return [];
+
+  const { headerRowIdx, normHeaders } = detectHeaderRow(matrix, [
+    'ชื่อเมนู',
+    'ชื่อสินค้า',
+    'วัตถุดิบ1',
+    'เครื่องปรุง1',
+    'ชื่อวัตถุดิบ',
+    'ปริมาณ',
+    'recipe',
+    'ingredient',
+  ]);
+
+  const idxName = matchColumnIndex(
+    normHeaders,
+    ['ชื่อเมนูตามป้ายเมนูร้าน', 'ชื่อเมนู', 'ชื่อสินค้า', 'เมนู', 'สินค้า', 'productname', 'name'],
+    ['ชื่อเมนูตามป้าย', 'ชื่อเมนู', 'ชื่อสินค้า']
+  );
+  if (idxName === -1) return [];
+
+  const idxVersion = matchColumnIndex(
+    normHeaders,
+    ['เวอร์ชัน', 'หน่วยขาย', 'version', 'variant'],
+    ['เวอร์ชันวัตถุดิบ', 'เวอร์ชัน', 'หน่วยขาย']
+  );
+  const idxStatus = matchColumnIndex(
+    normHeaders,
+    ['สถานะเมนู', 'สถานะ', 'status'],
+    ['สถานะ']
+  );
+
+  // Detect horizontal triplets: (วัตถุดิบ N / เครื่องปรุง N, ปริมาณ, หน่วย)
+  interface Slot {
+    nameCol: number;
+    qtyCol: number;
+    unitCol: number;
+  }
+  const slots: Slot[] = [];
+  for (let c = 0; c < normHeaders.length; c++) {
+    const h = normHeaders[c];
+    const isSlotHeader =
+      /^วัตถุดิบ\d+$/.test(h) ||
+      /^เครื่องปรุง\d+$/.test(h) ||
+      /^ingredient\d+$/.test(h);
+    if (!isSlotHeader) continue;
+
+    const next1 = normHeaders[c + 1] ?? '';
+    const next2 = normHeaders[c + 2] ?? '';
+    if (next1.includes('ปริมาณ') || next1 === 'qty' || next1 === 'quantity') {
+      slots.push({
+        nameCol: c,
+        qtyCol: c + 1,
+        unitCol: next2.includes('หน่วย') || next2 === 'unit' ? c + 2 : -1,
+      });
+    }
+  }
+
+  // Fallback for simple tall template: ชื่อเมนู | ชื่อวัตถุดิบ | ปริมาณ | หน่วย
+  if (slots.length === 0) {
+    const idxSingleIng = matchColumnIndex(
+      normHeaders,
+      ['ชื่อวัตถุดิบ', 'วัตถุดิบ', 'ingredient', 'ingredientname'],
+      ['วัตถุดิบ']
+    );
+    const idxSingleQty = matchColumnIndex(
+      normHeaders,
+      ['ปริมาณ', 'จำนวน', 'quantity', 'qty'],
+      ['ปริมาณ']
+    );
+    const idxSingleUnit = matchColumnIndex(
+      normHeaders,
+      ['หน่วย', 'หน่วยนับ', 'unit'],
+      ['หน่วย']
+    );
+    if (idxSingleIng === -1 || idxSingleQty === -1) return [];
+
+    const grouped = new Map<
+      string,
+      { rowNumber: number; productName: string; ingredients: ImportedRecipeIngredient[] }
+    >();
+    for (let r = headerRowIdx + 1; r < matrix.length; r++) {
+      const row = matrix[r] ?? [];
+      const col0 = toStringValue(row[0]);
+      const productName = toStringValue(row[idxName]);
+      if (!productName || col0.startsWith('▌') || isSummaryOrFooterText(productName)) {
+        continue;
+      }
+      const ingName = toStringValue(row[idxSingleIng]);
+      const qty = toNumberValue(row[idxSingleQty]);
+      const unit = idxSingleUnit >= 0 ? normalizeUnit(toStringValue(row[idxSingleUnit])) : undefined;
+      if (!ingName || Number.isNaN(qty) || qty <= 0) continue;
+
+      const key = productName.toLowerCase();
+      const existing = grouped.get(key);
+      if (existing) {
+        existing.ingredients.push({ name: ingName, quantity: qty, unit });
+      } else {
+        grouped.set(key, {
+          rowNumber: r + 1,
+          productName,
+          ingredients: [{ name: ingName, quantity: qty, unit }],
+        });
+      }
+    }
+
+    return Array.from(grouped.values()).map((g) => ({
+      rowNumber: g.rowNumber,
+      data: {
+        productName: g.productName,
+        ingredients: g.ingredients,
+      },
+    }));
+  }
+
+  interface RawRecipeRow {
+    rowNumber: number;
+    baseName: string;
+    version: string;
+    ingredients: ImportedRecipeIngredient[];
+  }
+
+  const collected: RawRecipeRow[] = [];
+  for (let r = headerRowIdx + 1; r < matrix.length; r++) {
+    const row = matrix[r] ?? [];
+    const col0 = toStringValue(row[0]);
+    const rawName = toStringValue(row[idxName]);
+    if (
+      col0.startsWith('▌') ||
+      !rawName ||
+      isSummaryOrFooterText(rawName) ||
+      isSummaryOrFooterText(col0)
+    ) {
+      continue;
+    }
+
+    const statusText = idxStatus >= 0 ? toStringValue(row[idxStatus]) : '';
+    if (statusText.includes('ไม่มีเมนูนี้ในร้าน')) {
+      continue;
+    }
+
+    const version = idxVersion >= 0 ? toStringValue(row[idxVersion]) : '';
+    const ingredients: ImportedRecipeIngredient[] = [];
+
+    for (const slot of slots) {
+      const ingName = toStringValue(row[slot.nameCol]);
+      const qty = toNumberValue(row[slot.qtyCol]);
+      if (!ingName || Number.isNaN(qty) || qty <= 0) continue;
+      const rawUnit = slot.unitCol >= 0 ? toStringValue(row[slot.unitCol]) : '';
+      ingredients.push({
+        name: ingName,
+        quantity: Math.round(qty * 10000) / 10000,
+        unit: rawUnit ? normalizeUnit(rawUnit) : undefined,
+      });
+    }
+
+    if (ingredients.length === 0) continue;
+
+    collected.push({
+      rowNumber: r + 1,
+      baseName: rawName,
+      version,
+      ingredients,
+    });
+  }
+
+  const nameCounts = new Map<string, number>();
+  for (const item of collected) {
+    const key = item.baseName.toLowerCase();
+    nameCounts.set(key, (nameCounts.get(key) ?? 0) + 1);
+  }
+
+  return collected.map((item) => {
+    const isDuplicateName = (nameCounts.get(item.baseName.toLowerCase()) ?? 0) > 1;
+    const productName =
+      isDuplicateName &&
+      item.version &&
+      !item.baseName.endsWith(`(${item.version})`)
+        ? `${item.baseName} (${item.version})`
+        : item.baseName;
+
+    return {
+      rowNumber: item.rowNumber,
+      data: {
+        productName,
+        ingredients: item.ingredients,
+      },
+    };
+  });
+}
+
 export function formatUnitCost(cost: number): string {
   if (cost > 0 && cost < 1) {
     return `฿${cost.toFixed(4)}`;
@@ -596,4 +823,26 @@ export function downloadIngredientsTemplate() {
   const wb = XLSX.utils.book_new();
   XLSX.utils.book_append_sheet(wb, sheet, 'วัตถุดิบ');
   XLSX.writeFile(wb, 'template-ingredients.xlsx');
+}
+
+export function downloadRecipesTemplate() {
+  const rows = [
+    {
+      ชื่อเมนู: 'ชาไทยเย็น',
+      ชื่อวัตถุดิบ: 'ชาผงไทย',
+      ปริมาณ: 15,
+      หน่วย: 'g',
+    },
+    {
+      ชื่อเมนู: 'ชาไทยเย็น',
+      ชื่อวัตถุดิบ: 'นมข้นหวาน',
+      ปริมาณ: 30,
+      หน่วย: 'ml',
+    },
+  ];
+  const sheet = XLSX.utils.json_to_sheet(rows);
+  sheet['!cols'] = [{ wch: 26 }, { wch: 24 }, { wch: 12 }, { wch: 10 }];
+  const wb = XLSX.utils.book_new();
+  XLSX.utils.book_append_sheet(wb, sheet, 'สูตรอาหาร');
+  XLSX.writeFile(wb, 'template-recipes.xlsx');
 }
