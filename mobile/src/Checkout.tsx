@@ -1,4 +1,4 @@
-import { colors, radii, spacing } from "./theme/tokens";
+import { colors, radii, spacing, touch } from "./theme/tokens";
 import TopBar from "./TopBar";
 import { useState } from "react";
 import { Reveal } from "./Motion";
@@ -267,6 +267,16 @@ export default function Checkout({
               <T>
                 รับเงิน {money(Number(cash))} เงินทอน {money(change)}
               </T>
+            )}
+            {receipt && (
+              <Btn
+                active
+                disabled={busy}
+                on={back}
+                style={{ minHeight: touch.primaryCtaHeight, marginTop: spacing.md }}
+              >
+                กลับไปหน้าสั่งอาหาร
+              </Btn>
             )}
           </Reveal>
           {!receipt && (

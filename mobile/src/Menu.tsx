@@ -15,7 +15,6 @@ import {
   Pencil,
   ShoppingBag,
   Ban,
-  RotateCcw,
 } from "lucide-react-native";
 import { Line, money, subtotal } from "./model";
 import { catalog, categories, categoryOf, isMeal } from "./catalog";
@@ -80,8 +79,8 @@ export default function Menu({
   const tileWidth = Math.floor((available - (columns - 1) * gridGap) / columns);
   const [query, search] = useState("");
   const [category, select] = useState(1);
-  // While marking items sold out, tapping a card toggles it instead of adding.
   const [marking, setMarking] = useState(false);
+  const [availabilityFilter, setAvailabilityFilter] = useState<"all" | "sold" | "open">("all");
   const [editing, setEditing] = useState<{
     line: Line;
     index: number;
@@ -111,6 +110,10 @@ export default function Menu({
         getCategoryIndex(p.productId) === safeCategory) &&
       p.name.includes(query.trim()),
   );
+  const availableCount = products.filter((p) => !soldOut.includes(p.productId)).length;
+  const visibleProducts = marking && availabilityFilter !== "all"
+    ? products.filter((p) => soldOut.includes(p.productId) === (availabilityFilter === "sold"))
+    : products;
   const tall = portrait && width >= 700;
   const count = items.length;
   const amount = subtotal(items);
@@ -233,21 +236,36 @@ export default function Menu({
         <Btn
           active={marking}
           style={{ borderRadius: 24, minHeight: tall ? 48 : 44 }}
-          on={() => setMarking(!marking)}
+          on={() => {
+            setAvailabilityFilter("all");
+            setMarking(!marking);
+          }}
         >
           {marking ? "เสร็จสิ้น" : "ตั้งของหมด"}
         </Btn>
       </View>
       {marking && (
-        <T size={13} color={colors.danger}>
-          แตะเมนูเพื่อตั้งเป็นของหมด แตะอีกครั้งเพื่อกลับมาขาย แล้วกด เสร็จสิ้น
-        </T>
+        <View style={{ ...row, flexWrap: "wrap" }}>
+          {([
+            ["all", "ทุกสถานะ", products.length],
+            ["open", "เปิดขาย", availableCount],
+            ["sold", "ของหมด", products.length - availableCount],
+          ] as const).map(([value, label, total]) => (
+            <Btn
+              key={value}
+              active={availabilityFilter === value}
+              on={() => setAvailabilityFilter(value)}
+            >
+              {label + " " + total}
+            </Btn>
+          ))}
+        </View>
       )}
       <View
         onLayout={(e) => setGridWidth(e.nativeEvent.layout.width)}
         style={{ flexDirection: "row", gap: gridGap, flexWrap: "wrap" }}
       >
-        {products.map((p, i) => {
+        {visibleProducts.map((p, i) => {
           const configurable = p.options.length > 0 || isMeal(p);
           const quantity = items.reduce(
             (sum, line) =>
@@ -270,17 +288,10 @@ export default function Menu({
             >
               <Feedback
                 card
-                accessibilityRole="button"
-                accessibilityLabel={
-                  marking ? markLabel : p.name + (sold ? " ของหมด" : "")
-                }
-                accessibilityState={{ disabled: sold && !marking }}
-                disabled={sold && !marking}
-                onPress={() =>
-                  marking
-                    ? toggleSold(p.productId)
-                    : edit({ line: p, index: -1 })
-                }
+                accessibilityRole={marking ? undefined : "button"}
+                accessibilityLabel={p.name + (sold ? " ของหมด" : "")}
+                disabled={marking || sold}
+                onPress={() => edit({ line: p, index: -1 })}
                 style={({ pressed }) => ({
                   backgroundColor: c.panel,
                   opacity: pressed ? 0.8 : 1,
@@ -364,7 +375,7 @@ export default function Menu({
                       activeCategories[getCategoryIndex(p.productId)] ??
                       ""}
                   </T>
-                  <View style={{ paddingRight: 48 }}>
+                  <View style={{ paddingRight: marking ? 0 : 48 }}>
                     <T b size={tall ? 18 : 14}>
                       {p.name}
                     </T>
@@ -373,7 +384,7 @@ export default function Menu({
                     style={{
                       minHeight: 26,
                       justifyContent: "center",
-                      paddingRight: 52,
+                      paddingRight: marking ? 0 : 52,
                     }}
                   >
                     <T b size={tall ? 24 : 16}>
@@ -382,60 +393,63 @@ export default function Menu({
                   </View>
                 </View>
               </Feedback>
-              <Feedback
-                accessibilityRole="button"
-                accessibilityLabel={
-                  marking
-                    ? markLabel
-                    : (configurable ? "เลือกตัวเลือก " : "เพิ่ม ") + p.name
-                }
-                accessibilityState={{ disabled: sold && !marking }}
-                disabled={sold && !marking}
-                onPress={() => {
-                  if (marking) toggleSold(p.productId);
-                  else if (configurable) edit({ line: p, index: -1 });
-                  else change(-1, p);
-                }}
-                style={({ pressed }) => ({
-                  opacity: sold && !marking ? 0.43 : pressed ? 0.78 : 1,
-                  position: "absolute",
-                  right: 12,
-                  bottom: tall ? 18 : 10,
-                  backgroundColor: pressed
-                    ? colors.primaryPressed
-                    : quantity
-                      ? orange
-                      : c.tint,
-                  borderRadius: 10,
-                  borderWidth: pressed ? 2 : 1,
-                  borderColor:
-                    pressed || !quantity ? colors.primaryBorder : orange,
-                  width: touch.menuAdd,
-                  height: touch.menuAdd,
-                  alignItems: "center",
-                  justifyContent: "center",
-                })}
-              >
-                {({ pressed }) => {
-                  const Icon = marking
-                    ? sold
-                      ? RotateCcw
-                      : Ban
-                    : sold
-                      ? Ban
-                      : Plus;
-                  return (
-                    <Icon
-                      color={pressed || quantity ? colors.textOnDark : orange}
-                      size={24}
-                    />
-                  );
-                }}
-              </Feedback>
+              {marking ? (
+                <Btn
+                  label={markLabel}
+                  on={() => toggleSold(p.productId)}
+                  style={{ marginTop: 6 }}
+                >
+                  {sold ? "กลับมาขาย" : "ตั้งเป็นของหมด"}
+                </Btn>
+              ) : (
+                <Feedback
+                  accessibilityRole="button"
+                  accessibilityLabel={
+                    (configurable ? "เลือกตัวเลือก " : "เพิ่ม ") + p.name
+                  }
+                  accessibilityState={{ disabled: sold }}
+                  disabled={sold}
+                  onPress={() => {
+                    if (configurable) edit({ line: p, index: -1 });
+                    else change(-1, p);
+                  }}
+                  style={({ pressed }) => ({
+                    opacity: sold ? 0.43 : pressed ? 0.78 : 1,
+                    position: "absolute",
+                    right: 12,
+                    bottom: tall ? 18 : 10,
+                    backgroundColor: pressed
+                      ? colors.primaryPressed
+                      : quantity
+                        ? orange
+                        : c.tint,
+                    borderRadius: 10,
+                    borderWidth: pressed ? 2 : 1,
+                    borderColor:
+                      pressed || !quantity ? colors.primaryBorder : orange,
+                    width: touch.menuAdd,
+                    height: touch.menuAdd,
+                    alignItems: "center",
+                    justifyContent: "center",
+                  })}
+                >
+                  {({ pressed }) => {
+                    const Icon = sold ? Ban : Plus;
+                    return (
+                      <Icon
+                        color={pressed || quantity ? colors.textOnDark : orange}
+                        size={24}
+                      />
+                    );
+                  }}
+                </Feedback>
+              )}
             </Reveal>
           );
         })}
-        {!products.length && <T>ไม่พบเมนู</T>}
+        {!visibleProducts.length && (
+          <T>{products.length && availabilityFilter === "sold" ? "ไม่มีเมนูที่หมด" : "ไม่พบเมนู"}</T>
+        )}
       </View>
     </View>
   );

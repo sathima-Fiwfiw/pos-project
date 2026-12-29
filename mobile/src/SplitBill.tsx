@@ -3,7 +3,7 @@ import { ScrollView, View, useWindowDimensions } from "react-native";
 import { Minus, Plus } from "lucide-react-native";
 import { money, subtotal } from "./model";
 import { dueOf, shareOf, takeLines, type Bill } from "./bills";
-import { radii, spacing } from "./theme/tokens";
+import { radii, spacing, touch } from "./theme/tokens";
 import { Btn, T, orange, row, spread, useTheme } from "./ui";
 
 export type Choice = { picks: number[] } | { people: number };
@@ -30,25 +30,28 @@ export default function SplitBill({
   const c = useTheme();
   const { width, height } = useWindowDimensions();
   const compact = width < 480;
+  const short = height < 480;
+  const gutter = compact || short ? spacing.md : spacing.xxl;
+  const padding = compact || short ? spacing.md : spacing.xl;
+  const sectionGap = short ? spacing.sm : spacing.lg;
   const [picks, setPicks] = useState(() => items.map(() => 0));
   const { paid, rest } = takeLines(items, picks);
   const set = (index: number, qty: number) =>
     setPicks(picks.map((v, i) => (i === index ? qty : v)));
-  const step = { width: compact ? 44 : 52, minHeight: 48, paddingHorizontal: 0 };
+  const step = { width: compact || short ? 44 : 52, minHeight: 48, paddingHorizontal: 0 };
   return (
     <View
       style={{
-        width: Math.min(560, width - (compact ? spacing.md : spacing.xxl) * 2),
-        maxHeight: height * 0.85,
-        padding: compact ? spacing.md : spacing.xl,
-        gap: spacing.lg,
+        width: Math.min(560, width - gutter * 2),
+        maxHeight: height - gutter * 2,
         borderRadius: radii.panel,
         backgroundColor: c.panel,
+        overflow: "hidden",
       }}
     >
       <ScrollView
-        style={{ flexShrink: 1 }}
-        contentContainerStyle={{ gap: spacing.lg }}
+        style={{ flexGrow: 0, flexShrink: 1 }}
+        contentContainerStyle={{ padding, gap: sectionGap }}
       >
         <View>
           <T b size={20}>
@@ -71,7 +74,7 @@ export default function SplitBill({
           </View>
         )}
         {equal ? (
-          <View style={{ alignItems: "center", gap: spacing.md }}>
+          <View style={{ alignItems: "center", gap: short ? spacing.sm : spacing.md }}>
             <T color={c.muted}>{done ? "คนที่ยังไม่จ่าย" : "จำนวนคน"}</T>
             <View style={[row, { gap: spacing.xl }]}>
               <Btn
@@ -94,10 +97,12 @@ export default function SplitBill({
                 <Plus size={20} color={c.ink} />
               </Btn>
             </View>
-            <T color={c.muted}>
-              {done ? "จ่ายแล้ว " + done + " คน " + money(bill.paid ?? 0) : ""}
-            </T>
-            <View style={[spread, { alignSelf: "stretch" }]}>
+            {!!done && (
+              <T color={c.muted}>
+                จ่ายแล้ว {done} คน {money(bill.paid ?? 0)}
+              </T>
+            )}
+            <View style={[spread, { alignSelf: "stretch", flexWrap: "wrap" }]}>
               <T color={c.muted}>ยอดค้าง {money(due)}</T>
               <T b size={24}>
                 คนละ {money(share)}
@@ -158,14 +163,23 @@ export default function SplitBill({
           </>
         )}
       </ScrollView>
-      <View style={row}>
-        <Btn style={{ minHeight: 52 }} on={close}>
+      <View
+        style={{
+          ...row,
+          flexShrink: 0,
+          paddingHorizontal: padding,
+          paddingVertical: short ? spacing.sm : spacing.md,
+          borderTopWidth: 1,
+          borderColor: c.line,
+        }}
+      >
+        <Btn style={{ minHeight: touch.primaryCtaHeight }} on={close}>
           ยกเลิก
         </Btn>
         <Btn
           active
           disabled={equal ? !due : !paid.length}
-          style={{ flex: 1, minHeight: 52 }}
+          style={{ flex: 1, minHeight: touch.primaryCtaHeight }}
           on={() => pay(equal ? { people: Math.min(left, most) } : { picks })}
         >
           {equal
