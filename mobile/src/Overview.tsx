@@ -90,8 +90,8 @@ export default function Overview({
         .sort((a, b) => b.time - a.time)
         .map((o) => (
           <View key={o.id} style={card}>
-            <View style={spread}>
-              <T b>
+            <View style={[spread, { gap: spacing.sm }]}>
+              <T b flex>
                 {o.id} · {new Date(o.time).toLocaleTimeString("th-TH")}
               </T>
               <T
@@ -158,8 +158,10 @@ function Tables({
 >) {
   const c = useTheme();
   const { width } = useWindowDimensions();
-  const columns = width < 700 ? 3 : 4;
-  const gridWidth = Math.min(width - spacing.xxl * 2, 880);
+  const compact = width < 480;
+  const padding = compact ? spacing.md : spacing.xxl;
+  const columns = compact ? 2 : width < 700 ? 3 : 4;
+  const gridWidth = Math.min(width - padding * 2, 880);
   const cardWidth = Math.floor(
     (gridWidth - spacing.lg * (columns - 1)) / columns,
   );
@@ -176,6 +178,9 @@ function Tables({
     0,
   );
   const draft = book.bills[""]?.items ?? [];
+  const joinable = Object.entries(book.bills).filter(
+    ([key, bill]) => key && key !== "กลับบ้าน" && !bill.paid,
+  );
   const button = { minHeight: 52, paddingHorizontal: 24 };
   return (
     <ScrollView
@@ -184,7 +189,7 @@ function Tables({
         flexGrow: 1,
         alignItems: "center",
         justifyContent: "center",
-        padding: spacing.xxl,
+        padding,
       }}
     >
       <View style={{ width: gridWidth, gap: spacing.xxl }}>
@@ -194,7 +199,7 @@ function Tables({
           </T>
           <T color={c.muted}>
             {joining
-              ? "แตะโต๊ะที่จะคิดเงินด้วยกัน อย่างน้อย 2 โต๊ะ"
+              ? "แตะโต๊ะที่มีบิลค้างที่จะคิดเงินด้วยกัน อย่างน้อย 2 บิล"
               : moving
                 ? moving.from
                   ? "ย้ายบิลโต๊ะ " +
@@ -220,8 +225,10 @@ function Tables({
               : moving
                 ? moving.from === key
                 : book.table === key;
-            // Moving: first a table with a bill, then a free one.
-            const blocked = !!moving && !on && (moving.from ? !!bill : !bill);
+            // Joining: unpaid bills only. Moving: a bill, then a free table.
+            const blocked = joining
+              ? !bill || !!bill.paid
+              : !!moving && !on && (moving.from ? !!bill : !bill);
             const ink = on ? colors.textOnDark : c.ink;
             const soft = on ? colors.textOnDark : c.muted;
             return (
@@ -240,8 +247,6 @@ function Tables({
                       return setMoving(null);
                     }
                     if (!joining) return onTable(n);
-                    // A partly paid bill cannot be re-divided.
-                    if (bill?.paid) return;
                     // A group that is already joined is picked as one.
                     const group = key.split("+");
                     setJoining(
@@ -290,6 +295,8 @@ function Tables({
                         ? "จ่ายบางส่วนแล้ว"
                         : others.length
                           ? "รวมกับ " + others.join(", ")
+                          : joining && !bill
+                            ? "ไม่มีบิลให้รวม"
                           : moving?.from && !bill
                             ? "ย้ายมาที่นี่"
                             : on
@@ -312,7 +319,7 @@ function Tables({
               </Btn>
               <Btn
                 active
-                disabled={joining.length < 2 || !joinTotal}
+                disabled={keys.length < 2}
                 style={button}
                 on={() => onMerge(joining)}
               >
@@ -331,7 +338,11 @@ function Tables({
                   <T b>กลับไปเมนูอาหาร</T>
                 </View>
               </Btn>
-              <Btn style={button} on={() => setJoining([])}>
+              <Btn
+                style={button}
+                disabled={joinable.length < 2}
+                on={() => setJoining([])}
+              >
                 <View style={row}>
                   <Link2 size={18} color={c.ink} />
                   <T b>รวมโต๊ะ</T>

@@ -32,6 +32,16 @@ const line = (productId, qty, note = "") => ({
 const book = (table, bills) => ({ table, bills });
 const bill = (items, discount = 0) => ({ items, discount });
 
+test("joining tables keeps separate prices for the same customized item", () => {
+  const special = { ...line(0, 1), detail: "พิเศษ", price: 60 };
+  const joined = mergeTables(book("1", {
+    "1": bill([special]),
+    "2": bill([{ ...special, price: 70 }]),
+  }), ["1", "2"]);
+  assert.equal(dueOf(joined.bills["1+2"]), 130);
+  assert.equal(joined.bills["1+2"].items.length, 2);
+});
+
 test("each table keeps its own bill", () => {
   let b = switchTable(book("", {}), "1");
   b = updateBill(b, { items: [line(0, 1)] });
@@ -100,6 +110,45 @@ test("cancelling a merge gives each table its own items back", () => {
   const b = unmergeTables(mergeTables(two(), ["1", "2"]), "1+2");
   assert.deepEqual(b.bills, two().bills);
   assert.equal(b.table, "1");
+});
+
+test("a joined discount spills across tables without changing the amount owed", () => {
+  const start = book("1", {
+    1: bill([line(0, 2)]),
+    2: bill([line(1, 2)]),
+    3: bill([line(2, 2)]),
+  });
+  const joined = updateBill(mergeTables(start, ["1", "2"]), { discount: 150 });
+  const separated = unmergeTables(joined, "1+2");
+  assert.equal(separated.bills["1"].discount, 100);
+  assert.equal(separated.bills["2"].discount, 50);
+  assert.equal(dueOf(separated.bills["1"]) + dueOf(separated.bills["2"]), 50);
+  assert.equal(dueOf(mergeTables(joined, ["1", "3"]).bills["1+2+3"]), 150);
+});
+
+test("editing a joined row keeps its units on their original tables", () => {
+  const joined = mergeTables(two(), ["1", "2"]);
+  const withNote = line(1, 1, "no onions");
+  const noted = updateBill(joined, { items: [line(0, 3), withNote] }, 1);
+  const special = { ...withNote, detail: "special", price: 60, qty: 2 };
+  const edited = updateBill(noted, { items: [line(0, 3), special] }, 1);
+  const separated = unmergeTables(edited, "1+2");
+  assert.deepEqual(separated.bills["1"].items, [line(0, 2), { ...special, qty: 1 }]);
+  assert.deepEqual(separated.bills["2"].items, [line(0, 1), { ...special, qty: 1 }]);
+});
+
+test("editing a shared row retains its ownership even when it matches another row", () => {
+  const start = book("1", {
+    1: bill([line(0, 1), line(0, 1, "no onions")]),
+    2: bill([line(0, 1)]),
+  });
+  const joined = mergeTables(start, ["1", "2"]);
+  const edited = updateBill(joined, {
+    items: [line(0, 2, "no onions"), line(0, 1, "no onions")],
+  }, 0);
+  const separated = unmergeTables(edited, "1+2");
+  assert.deepEqual(separated.bills["1"].items, [line(0, 2, "no onions")]);
+  assert.deepEqual(separated.bills["2"].items, [line(0, 1, "no onions")]);
 });
 
 test("after cancelling, paid items stay gone and new ones go to the first table", () => {
@@ -337,4 +386,13 @@ test("a linked share, or one whose bill has closed, can still be voided", () => 
   const linked = payShare(book("4", { 4: bill([line(0, 1)]) }), 50, 2, "#1");
   assert.equal(voidBlocked([share], linked.bills, share), false);
   assert.equal(voidBlocked([share], {}, share), false);
+});
+
+test("only tables with a bill can be joined, and at least two bills", () => {
+  const start = two();
+  assert.equal(mergeTables(start, ["1", "7"]), start); // 7 is empty
+  assert.equal(mergeTables(start, ["1", "2", "7"]), start);
+  assert.equal(mergeTables(start, ["7", "8"]), start);
+  const group = mergeTables(start, ["1", "2"]);
+  assert.equal(mergeTables(group, ["1", "2"]), group); // one bill already
 });

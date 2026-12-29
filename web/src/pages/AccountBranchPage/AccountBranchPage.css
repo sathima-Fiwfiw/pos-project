@@ -3,7 +3,6 @@
   display: flex;
   flex-direction: column;
   gap: 24px;
-  max-width: 1180px;
 }
 
 /* Quiet Subtle Info Notice */
@@ -347,5 +346,38 @@
 @media (max-width: 720px) {
   .account-page {
     padding: 18px 18px 36px;
+  }
+}
+
+/* Stack the diagram when the card is too narrow for five boxes in a row. */
+.hierarchy-card {
+  container-type: inline-size;
+}
+
+@container (max-width: 910px) {
+  .hierarchy-flow,
+  .hierarchy-step {
+    flex-direction: column;
+    align-items: stretch;
+  }
+
+  .hierarchy-step,
+  .hierarchy-step:last-child {
+    flex: none;
+    min-width: 0;
+  }
+
+  .hierarchy-box {
+    min-height: 0;
+  }
+
+  .hierarchy-arrow {
+    flex-direction: row;
+    justify-content: center;
+    gap: 8px;
+  }
+
+  .hierarchy-arrow__line {
+    transform: rotate(90deg);
   }
 }

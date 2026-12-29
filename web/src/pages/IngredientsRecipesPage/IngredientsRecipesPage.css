@@ -3,7 +3,6 @@
   display: flex;
   flex-direction: column;
   gap: 24px;
-  max-width: 1180px;
 }
 
 .ir-subbar {
@@ -585,7 +584,16 @@
 
 @media (max-width: 1024px) {
   .recipes-layout {
-    grid-template-columns: 1fr;
+    grid-template-columns: minmax(0, 1fr);
+  }
+
+  .recipes-layout > * {
+    min-width: 0;
+  }
+
+  .recipes-layout .categories-table-wrap {
+    max-width: 100%;
+    overflow-x: auto;
   }
 }
 

@@ -29,24 +29,40 @@ export const shareOf = (bill: Bill | undefined, left: number) =>
 export const keyFor = (bills: Book["bills"], table: string) =>
   Object.keys(bills).find((key) => key.split("+").includes(table)) ?? table;
 
-const same = (a: Line, b: Line) =>
-  a.productId === b.productId && a.detail === b.detail && a.note === b.note;
+export const sameLine = (a: Line, b: Line) =>
+  a.productId === b.productId &&
+  a.price === b.price &&
+  a.detail === b.detail &&
+  a.note === b.note;
 
 function addLines(into: Line[], lines: Line[]) {
   const result = [...into];
   for (const line of lines) {
-    const i = result.findIndex((v) => same(v, line));
+    const i = result.findIndex((v) => sameLine(v, line));
     if (i < 0) result.push(line);
     else result[i] = { ...result[i], qty: result[i].qty + line.qty };
   }
   return result;
 }
 
-export function updateBill(book: Book, change: Partial<Bill>): Book {
+export function updateBill(
+  book: Book,
+  change: Partial<Bill>,
+  editedIndex?: number,
+): Book {
+  const current = book.bills[book.table];
   const next = {
-    ...(book.bills[book.table] ?? { items: [], discount: 0 }),
+    ...(current ?? { items: [], discount: 0 }),
     ...change,
   };
+  if (current?.parts && change.items) {
+    const parts = partitionItems(book.table, current, change.items, editedIndex);
+    for (const [table, part] of Object.entries(parts)) {
+      part.discount = current.parts[table]?.discount ?? 0;
+    }
+    next.parts = parts;
+    next.items = addLines([], change.items);
+  }
   const bills = { ...book.bills };
   if (next.items.length)
     bills[book.table] = {
@@ -96,35 +112,57 @@ export function moveTable(book: Book, from: string, to: string): Book {
   return { table: book.table === key ? to : book.table, bills };
 }
 
-// Divides a joined bill back into its tables. Each line returns to the table it
-// came from; anything ordered since the join goes to the first one.
-function separate(key: string, bill: Bill) {
-  const parts = Object.entries(bill.parts ?? {});
-  const first = parts[0]?.[0] ?? key.split("+")[0];
+function partitionItems(
+  key: string,
+  bill: Bill,
+  items = bill.items,
+  editedIndex?: number,
+) {
+  const first = key.split("+")[0];
+  const available = Object.entries(bill.parts ?? {}).map(([table, part]) => ({
+    table,
+    items: part.items.map((line) => ({ ...line })),
+  }));
   const result: Record<string, Bill> = {};
   const give = (table: string, line: Line, qty: number) => {
     result[table] ??= { items: [], discount: 0 };
     result[table].items = addLines(result[table].items, [{ ...line, qty }]);
   };
-  for (const line of bill.items) {
+  for (const [index, line] of items.entries()) {
+    // Use the pre-edit row to find ownership. Extra units belong to the first table.
+    const original = (index === editedIndex ? bill.items[index] : line) ?? line;
+    let owned = Math.min(line.qty, original.qty);
     let left = line.qty;
-    for (const [table, part] of parts) {
-      const had = part.items.find((v) => same(v, line));
-      const qty = Math.min(left, had?.qty ?? 0);
-      if (qty) give(table, line, qty);
-      left -= qty;
+    for (const part of available) {
+      for (const previous of part.items) {
+        if (!owned || !sameLine(previous, original)) continue;
+        const qty = Math.min(owned, previous.qty);
+        if (qty) give(part.table, line, qty);
+        previous.qty -= qty;
+        owned -= qty;
+        left -= qty;
+      }
     }
     if (left) give(first, line, left);
   }
+  return result;
+}
+
+// Restore each table's items and original discounts before sharing any remainder.
+function separate(key: string, bill: Bill) {
+  const result = partitionItems(key, bill);
   let discount = bill.discount;
-  for (const [table, part] of parts) {
-    if (!result[table]) continue;
-    const off = Math.min(discount, part.discount, sum(result[table].items));
-    result[table].discount = off;
+  for (const [table, part] of Object.entries(result)) {
+    const off = Math.min(discount, bill.parts?.[table]?.discount ?? 0, sum(part.items));
+    part.discount = off;
     discount -= off;
   }
-  const rest = result[first] ?? Object.values(result)[0];
-  if (rest) rest.discount = Math.min(sum(rest.items), rest.discount + discount);
+  for (const part of Object.values(result)) {
+    if (!discount) break;
+    const off = Math.min(discount, sum(part.items) - part.discount);
+    part.discount += off;
+    discount -= off;
+  }
   return result;
 }
 
@@ -134,17 +172,21 @@ export function mergeTables(book: Book, tables: string[]): Book {
     .flatMap((key) => key.split("+"))
     .sort((a, b) => Number(a) - Number(b))
     .join("+");
-  // Money already taken belongs to one bill; it cannot be re-divided.
-  if (keys.some((key) => book.bills[key]?.paid)) return book;
+  // Joining is for settling bills together, so it takes two of them. Money
+  // already taken belongs to one bill; it cannot be re-divided.
+  if (
+    keys.length < 2 ||
+    keys.some((key) => !book.bills[key] || book.bills[key].paid)
+  )
+    return book;
   const bills = { ...book.bills };
   const parts: Record<string, Bill> = {};
   for (const key of keys) {
     const bill = bills[key];
-    if (bill)
-      Object.assign(
-        parts,
-        key.includes("+") ? separate(key, bill) : { [key]: bill },
-      );
+    Object.assign(
+      parts,
+      key.includes("+") ? separate(key, bill) : { [key]: bill },
+    );
     delete bills[key];
   }
   let items: Line[] = [];
@@ -154,7 +196,7 @@ export function mergeTables(book: Book, tables: string[]): Book {
     items = addLines(items, part.items);
     discount += part.discount;
   }
-  if (items.length) bills[table] = { items, discount, parts };
+  bills[table] = { items, discount, parts };
   return { table, bills };
 }
 
