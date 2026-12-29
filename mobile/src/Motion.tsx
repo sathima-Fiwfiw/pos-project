@@ -51,7 +51,7 @@ export function Feedback({
             "backgroundColor",
             "opacity",
           ],
-          transitionDuration: reduce ? 0 : 180,
+          transitionDuration: reduce ? 0 : 120,
           transitionTimingFunction: ease,
         },
       ]}
@@ -70,7 +70,14 @@ export function Entrance({
   return (
     <Animated.View
       style={[
-        !modal && { flex: 1 },
+        modal
+          ? {
+              maxHeight: "100%",
+              width: "100%",
+              alignItems: "center",
+              flexShrink: 1,
+            }
+          : { flex: 1, minHeight: 0, minWidth: 0 },
         !reduce && {
           animationName: {
             from: {

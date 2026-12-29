@@ -1,4 +1,4 @@
-import { ScrollView, View } from "react-native";
+import { ActivityIndicator, ScrollView, View } from "react-native";
 import {
   Moon,
   RefreshCw,
@@ -7,16 +7,12 @@ import {
   type LucideIcon,
 } from "lucide-react-native";
 import { Feedback } from "./Motion";
-import { colors, radii, spacing, touch } from "./theme/tokens";
-import { Btn, T, Theme, night, navy, orange } from "./ui";
+import { colors, radii, spacing, touch, typeSize } from "./theme/tokens";
+import { Btn, T, Theme, night, navy, orange, row, useWorkspace } from "./ui";
 
 export type Tab = { id: string; label: string; Icon: LucideIcon };
 
-// Narrower on phones, where every point of width counts.
-export const sideWidth = (screen: number) => (screen < 600 ? 72 : 96);
-
 type Props = {
-  width: number;
   tabs: Tab[];
   current: string;
   onTab: (id: string) => void;
@@ -26,112 +22,190 @@ type Props = {
   dark: boolean;
   onTheme: () => void;
   initials: string;
+  status: "loading" | "live" | "offline";
+  pending: boolean;
 };
 
-const icon = { width: touch.minSize, minHeight: 44, paddingHorizontal: 0 };
+const icon = { width: touch.minSize, paddingHorizontal: 0 };
 
 export default function SideBar(p: Props) {
+  const { phone, rail, width, height, fontScale } = useWorkspace();
+  const small = width < 360 || fontScale > 1.2;
+  const short = height < 500;
+  const status =
+    p.status === "offline"
+      ? "ออฟไลน์"
+      : p.pending
+        ? "รอซิงก์"
+        : p.status === "loading"
+          ? "กำลังโหลด"
+          : "ออนไลน์";
+  const dot =
+    p.status === "offline"
+      ? colors.nightDanger
+      : p.pending || p.status === "loading"
+        ? colors.primaryBorder
+        : colors.successDarkDot;
+  const brand = (
+    <View
+      style={{
+        backgroundColor: colors.navbarPill,
+        borderRadius: radii.card,
+        padding: spacing.sm,
+      }}
+    >
+      <Soup color={orange} size={phone ? 22 : 28} />
+    </View>
+  );
+  const connection = (
+    <View
+      accessibilityLabel={status}
+      style={[
+        row,
+        { gap: spacing.xs, justifyContent: "center", maxWidth: "100%" },
+      ]}
+    >
+      <View
+        style={{
+          width: 7,
+          height: 7,
+          borderRadius: radii.pill,
+          backgroundColor: dot,
+        }}
+      />
+      <T shrink center size={typeSize.caption} color={colors.textOnDarkMuted}>
+        {status}
+      </T>
+    </View>
+  );
+  const tabs = p.tabs.map(({ id, label, Icon }) => {
+    const on = p.current === id;
+    const ink = on ? colors.surface : colors.textOnDarkMuted;
+    return (
+      <Feedback
+        key={id}
+        accessibilityRole="button"
+        accessibilityLabel={label}
+        accessibilityState={{ selected: on }}
+        onPress={() => p.onTab(id)}
+        style={({ pressed }) => ({
+          flexDirection: phone ? "row" : "column",
+          minHeight: phone ? touch.minSize : short ? 56 : 68,
+          width: phone ? undefined : rail - spacing.lg,
+          flex: phone ? 1 : undefined,
+          alignItems: "center",
+          justifyContent: "center",
+          gap: spacing.xs,
+          borderRadius: radii.lg,
+          backgroundColor: on
+            ? colors.primaryAction
+            : pressed
+              ? colors.navbarPill
+              : "transparent",
+        })}
+      >
+        {(!phone || !small) && <Icon color={ink} size={phone ? 19 : 24} />}
+        <T b center size={typeSize.label} color={ink}>
+          {label}
+        </T>
+      </Feedback>
+    );
+  });
+  const tools = (
+    <>
+      <Btn
+        plain
+        label="โหลดข้อมูลใหม่"
+        disabled={p.refreshing}
+        style={icon}
+        on={p.onRefresh}
+      >
+        {p.refreshing ? (
+          <ActivityIndicator color={colors.surface} />
+        ) : (
+          <RefreshCw color={colors.surface} size={20} />
+        )}
+      </Btn>
+      <Btn plain label="สลับธีม" style={icon} on={p.onTheme}>
+        {p.dark ? (
+          <Sun color={colors.surface} size={21} />
+        ) : (
+          <Moon color={colors.surface} size={21} />
+        )}
+      </Btn>
+    </>
+  );
   return (
-    <View style={{ width: p.width, backgroundColor: colors.navbar }}>
-      {/* Night theme so a pressed button keeps its white icon readable. */}
-      <Theme.Provider value={night}>
-        <ScrollView
-          style={{ width: p.width }}
-          showsVerticalScrollIndicator={false}
-          contentContainerStyle={{
-            flexGrow: 1,
-            alignItems: "center",
-            gap: spacing.sm,
-            paddingVertical: spacing.md,
-          }}
+    <Theme.Provider value={night}>
+      {phone ? (
+        <View
+          style={[
+            row,
+            {
+              backgroundColor: navy,
+              gap: spacing.xs,
+              paddingHorizontal: spacing.sm,
+              paddingVertical: spacing.xs,
+            },
+          ]}
         >
-          <View
-            style={{
-              backgroundColor: orange,
-              borderRadius: radii.lg,
-              padding: spacing.sm,
+          {p.status !== "live" || p.pending ? connection : !small && brand}
+          {tabs}
+          {tools}
+        </View>
+      ) : (
+        <View style={{ width: rail, backgroundColor: navy }}>
+          <ScrollView
+            showsVerticalScrollIndicator={false}
+            contentContainerStyle={{
+              flexGrow: 1,
+              alignItems: "center",
+              gap: short ? spacing.xs : spacing.sm,
+              paddingVertical: short ? spacing.sm : spacing.lg,
             }}
           >
-            <Soup color={colors.surface} />
-          </View>
-          <T b size={12} color={colors.successDarkDot}>
-            ● เปิดร้าน
-          </T>
-          {p.tabs.map(({ id, label, Icon }) => {
-            const on = p.current === id;
-            return (
-              <Feedback
-                key={id}
-                accessibilityRole="button"
-                accessibilityState={{ selected: on }}
-                onPress={() => p.onTab(id)}
-                style={({ pressed }) => ({
-                  width: p.width - spacing.lg,
-                  minHeight: 64,
+            {!short && brand}
+            {connection}
+            <View
+              style={{
+                width: rail - spacing.xxl,
+                height: 1,
+                backgroundColor: colors.navbarPillBorder,
+                marginVertical: spacing.xs,
+              }}
+            />
+            {tabs}
+            <View style={{ flexGrow: 1 }} />
+            {!short && (
+              <T b numeric size={typeSize.label} color={colors.textOnDarkMuted}>
+                {p.time.toLocaleTimeString("en-GB", {
+                  hour: "2-digit",
+                  minute: "2-digit",
+                })}
+              </T>
+            )}
+            {tools}
+            {!short && (
+              <View
+                style={{
+                  minWidth: 36,
+                  minHeight: 36,
+                  maxWidth: rail - spacing.sm,
+                  borderRadius: radii.pill,
+                  backgroundColor: colors.primarySoft,
                   alignItems: "center",
                   justifyContent: "center",
-                  gap: spacing.xs,
-                  borderRadius: radii.panel,
-                  backgroundColor: on
-                    ? orange
-                    : pressed
-                      ? colors.navbarPill
-                      : "transparent",
-                })}
+                  marginTop: spacing.sm,
+                }}
               >
-                <Icon
-                  color={on ? colors.surface : colors.textOnDarkMuted}
-                  size={24}
-                />
-                <T
-                  b
-                  size={13}
-                  color={on ? colors.surface : colors.textOnDarkMuted}
-                >
-                  {label}
+                <T b center color={navy}>
+                  {p.initials}
                 </T>
-              </Feedback>
-            );
-          })}
-          <View style={{ flexGrow: 1 }} />
-          <T size={13} color={colors.textOnDarkMuted}>
-            {p.time.toLocaleTimeString("en-GB", {
-              hour: "2-digit",
-              minute: "2-digit",
-            })}
-          </T>
-          <Btn
-            plain
-            label="โหลดข้อมูลใหม่"
-            disabled={p.refreshing}
-            style={icon}
-            on={p.onRefresh}
-          >
-            <RefreshCw color={colors.surface} size={20} />
-          </Btn>
-          <Btn plain label="สลับธีม" style={icon} on={p.onTheme}>
-            {p.dark ? (
-              <Sun color={colors.surface} />
-            ) : (
-              <Moon color={colors.surface} />
+              </View>
             )}
-          </Btn>
-          <View
-            style={{
-              width: 36,
-              height: 36,
-              borderRadius: radii.pill,
-              backgroundColor: colors.primarySoft,
-              alignItems: "center",
-              justifyContent: "center",
-            }}
-          >
-            <T b color={navy}>
-              {p.initials}
-            </T>
-          </View>
-        </ScrollView>
-      </Theme.Provider>
-    </View>
+          </ScrollView>
+        </View>
+      )}
+    </Theme.Provider>
   );
 }

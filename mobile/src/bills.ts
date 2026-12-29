@@ -42,11 +42,16 @@ const withSent = (line: Line, qty: number, sent: number): Line => {
 };
 
 // Units on the bill that have not been ordered yet.
+const waiting = (line: Line) => Math.max(0, line.qty - (line.sent ?? 0));
+
 export const waitingQty = (items: Line[]) =>
-  items.reduce(
-    (total, line) => total + Math.max(0, line.qty - (line.sent ?? 0)),
-    0,
-  );
+  items.reduce((total, line) => total + waiting(line), 0);
+
+export const waitingLines = (items: Line[]) =>
+  items.flatMap((line) => {
+    const qty = waiting(line);
+    return qty ? [withSent(line, qty, 0)] : [];
+  });
 
 // Orders everything waiting on the current bill.
 export function markOrdered(book: Book): Book {
@@ -65,7 +70,7 @@ export function markOrdered(book: Book): Book {
   return { ...book, bills: { ...book.bills, [book.table]: next } };
 }
 
-function addLines(into: Line[], lines: Line[]) {
+export function addLines(into: Line[], lines: Line[]) {
   const result = [...into];
   for (const line of lines) {
     const i = result.findIndex((v) => sameLine(v, line));

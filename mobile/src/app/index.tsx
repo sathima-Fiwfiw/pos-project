@@ -1,13 +1,14 @@
 import { Entrance } from "../Motion";
-import { colors, radii, spacing } from "../theme/tokens";
-import SideBar, { sideWidth } from "../SideBar";
+import PaymentNotice, { type PaymentResult } from "../payment-notice";
+import { radii, spacing, touch } from "../theme/tokens";
+import SideBar from "../SideBar";
 import { demo, readSession, salesKey, allowed } from "../access";
 import type { BranchSession } from "../types/pos";
 import { useState, useEffect, useRef, useCallback } from "react";
-import { View, useWindowDimensions } from "react-native";
+import { ActivityIndicator, View } from "react-native";
 import { router, useLocalSearchParams } from "expo-router";
 import AsyncStorage from "@react-native-async-storage/async-storage";
-import { Utensils, Armchair } from "lucide-react-native";
+import { Utensils, Armchair, X } from "lucide-react-native";
 import { Order, subtotal, type Line } from "../model";
 import {
   canChange,
@@ -25,7 +26,7 @@ import {
   updateBill,
   type Book,
 } from "../bills";
-import { Btn, T, Theme, light, night } from "../ui";
+import { Btn, T, Theme, light, night, row, useWorkspace } from "../ui";
 import Menu from "../Menu";
 import type { Choice } from "../SplitBill";
 import Checkout from "../Checkout";
@@ -80,10 +81,13 @@ export default function POS() {
           alignItems: "center",
           justifyContent: "center",
           backgroundColor: light.bg,
-          gap: 16,
+          padding: spacing.xl,
+          gap: spacing.lg,
         }}
       >
-        <T>{failed || session ? "ไม่สามารถเข้าถึงหน้าขายได้" : "กำลังตรวจสอบสิทธิ์…"}</T>
+        <T center>
+          {failed || session ? "ไม่สามารถเข้าถึงหน้าขายได้" : "กำลังตรวจสอบสิทธิ์…"}
+        </T>
         {(failed || session) && (
           <Btn
             on={() => {
@@ -157,15 +161,26 @@ function Register({ session }: { session: BranchSession | null }) {
   const syncingRegister = useRef(false);
   const [registerPending, setRegisterPending] = useState(false);
   const [sale, setSale] = useState<Order | null>(null);
+  // Shown over the menu after a payment, long enough to count out the change.
+  const [paidNotice, setPaidNotice] = useState<PaymentResult | null>(null);
+  useEffect(() => {
+    if (!paidNotice) return;
+    const timer = setTimeout(() => setPaidNotice(null), 8000);
+    return () => clearTimeout(timer);
+  }, [paidNotice]);
   const { page } = useLocalSearchParams<{ page?: string }>();
-  const go = (page: string) => router.setParams({ page });
+  const [ordering, setOrdering] = useState(false);
+  const go = (page: string, forOrder = false) => {
+    setOrdering(forOrder);
+    router.setParams({ page });
+  };
   const menu = () => go("menu");
   const tabs = [
     { id: "menu", label: "เมนู", Icon: Utensils },
     { id: "tables", label: "โต๊ะ", Icon: Armchair },
   ];
   const current = tabs.find((tab) => tab.id === (page || "menu")) ?? tabs[0];
-  const { width } = useWindowDimensions();
+  const { phone } = useWorkspace();
   const [refreshing, refresh] = useState(false);
   const [liveCatalog, setLiveCatalog] = useState<LiveCatalog>(() =>
     getFallbackCatalog(),
@@ -302,11 +317,13 @@ function Register({ session }: { session: BranchSession | null }) {
       setError("บันทึกรายการของหมดไม่สำเร็จ"),
     );
   }, [soldOut, soldKey, ready]);
-  function order() {
-    if (!ready) return;
-    // The kitchen needs to know where it goes.
-    if (!table) return go("tables");
-    // Stay on this page: only the lines change from waiting to ordered.
+  function reviewOrder(open: boolean) {
+    if (open && !table) return go("tables", true);
+    setOrdering(open);
+  }
+  function confirmOrder() {
+    if (!ready || !ordering || !table) return;
+    setOrdering(false);
     setBook(markOrdered);
   }
   function pay(choice?: Choice) {
@@ -356,8 +373,8 @@ function Register({ session }: { session: BranchSession | null }) {
     }
     go("pay");
   }
-  async function confirm(method: string) {
-    if (lock.current || !sale || !ready || sale.method) return;
+  async function confirm(method: string, change: number) {
+    if (lock.current || !sale || !ready) return;
     lock.current = true;
     setBusy(true);
     const order = { ...sale, method, time: Date.now() };
@@ -384,9 +401,17 @@ function Register({ session }: { session: BranchSession | null }) {
           : { ...remaining, table: "" };
       await saveStore(key, next, history);
       setOrders(history);
-      setSale(order);
+      setSale(null);
       setBook(next);
       setError("");
+      setPaidNotice({
+        total: order.total,
+        method,
+        table: order.table,
+        change,
+        owed: after.owed,
+      });
+      menu();
     } catch {
       setError("บันทึกไม่สำเร็จ กรุณาตรวจสอบพื้นที่แล้วลองอีกครั้ง");
     } finally {
@@ -397,10 +422,17 @@ function Register({ session }: { session: BranchSession | null }) {
   const checkout = sale && page === "pay";
   return (
     <Theme.Provider value={c}>
-      <View style={{ flex: 1, flexDirection: "row", backgroundColor: c.bg }}>
+      <View
+        style={{
+          flex: 1,
+          flexDirection: phone ? "column" : "row",
+          backgroundColor: c.bg,
+        }}
+      >
         {!checkout && (
           <SideBar
-            width={sideWidth(width)}
+            status={catalogStatus}
+            pending={registerPending || availabilityPending}
             tabs={tabs}
             current={current.id}
             onTab={go}
@@ -412,13 +444,37 @@ function Register({ session }: { session: BranchSession | null }) {
             initials={session ? session.user.name.slice(0, 2) : "สม"}
           />
         )}
-        <View style={{ flex: 1 }}>
+        <View style={{ flex: 1, minWidth: 0, minHeight: 0 }}>
           <Entrance key={checkout ? "pay" : page || "menu"}>
-            {checkout ? (
+            {!ready ? (
+              <View
+                style={{
+                  flex: 1,
+                  alignItems: "center",
+                  justifyContent: "center",
+                  padding: spacing.xl,
+                  gap: spacing.lg,
+                }}
+              >
+                {error ? (
+                  <>
+                    <T center color={c.danger}>
+                      {error}
+                    </T>
+                    <Btn active on={reload} disabled={refreshing}>
+                      ลองอีกครั้ง
+                    </Btn>
+                  </>
+                ) : (
+                  <>
+                    <ActivityIndicator color={c.accent} />
+                    <T color={c.muted}>กำลังเปิดบิล…</T>
+                  </>
+                )}
+              </View>
+            ) : checkout ? (
               <Checkout
                 order={sale}
-                receipt={!!sale.method}
-                remaining={after.owed}
                 busy={busy}
                 confirm={confirm}
                 back={() => {
@@ -430,10 +486,10 @@ function Register({ session }: { session: BranchSession | null }) {
             ) : page === "tables" ? (
               <Overview
                 book={book}
-                onMenu={menu}
                 onTable={(t) => {
                   setBook((b) => switchTable(b, t));
-                  menu();
+                  // Resume a pending review only when ordering led to the table picker.
+                  go("menu", ordering);
                 }}
                 onUnmerge={(key) => setBook((b) => unmergeTables(b, key))}
                 onMove={(from, to) => setBook((b) => moveTable(b, from, to))}
@@ -476,7 +532,6 @@ function Register({ session }: { session: BranchSession | null }) {
                 menuCategories={liveCatalog.categories}
                 categoryOfId={liveCatalog.categoryOfId}
                 sourceStatus={catalogStatus}
-                discount={discount}
                 bill={book.bills[table]}
                 setDiscount={(n) =>
                   setBook((b) => updateBill(b, { discount: n }))
@@ -484,35 +539,53 @@ function Register({ session }: { session: BranchSession | null }) {
                 table={table}
                 setTable={(t) => setBook((b) => switchTable(b, t))}
                 choose={() => go("tables")}
-                order={order}
+                reviewing={ordering && !!table}
+                reviewOrder={reviewOrder}
+                confirmOrder={confirmOrder}
                 pay={(choice) => {
                   if (ready) pay(choice);
                 }}
               />
             )}
           </Entrance>
-          {/* Floats over the page: a notice must never push it around. */}
-          {!!(error || registerPending || availabilityPending) && (
+          {ready && !!error && (
             <View
-              pointerEvents="none"
-              style={{
-                position: "absolute",
-                top: spacing.sm,
-                alignSelf: "center",
-                backgroundColor: c.panel,
-                borderColor: c.line,
-                borderWidth: 1,
-                borderRadius: radii.pill,
-                paddingHorizontal: spacing.lg,
-                paddingVertical: spacing.xs,
-              }}
+              accessibilityRole="alert"
+              style={[
+                row,
+                {
+                  position: "absolute",
+                  top: spacing.sm,
+                  alignSelf: "center",
+                  maxWidth: "96%",
+                  backgroundColor: c.dangerBg,
+                  borderColor: c.danger,
+                  borderWidth: 1,
+                  borderRadius: radii.lg,
+                  paddingLeft: spacing.md,
+                },
+              ]}
             >
-              {!!error && <T color={colors.danger}>{error}</T>}
-              {registerPending && <T color={c.muted}>รอซิงก์บิลและยอดขาย</T>}
-              {availabilityPending && <T color={c.muted}>รอซิงก์สถานะของหมด</T>}
+              <T shrink color={c.danger}>
+                {error}
+              </T>
+              <Btn
+                plain
+                label="ปิดข้อความแจ้งเตือน"
+                style={{ width: touch.minSize, paddingHorizontal: 0 }}
+                on={() => setError("")}
+              >
+                <X size={18} color={c.danger} />
+              </Btn>
             </View>
           )}
         </View>
+        {paidNotice && (
+          <PaymentNotice
+            result={paidNotice}
+            close={() => setPaidNotice(null)}
+          />
+        )}
       </View>
     </Theme.Provider>
   );

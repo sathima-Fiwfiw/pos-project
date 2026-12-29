@@ -50,6 +50,28 @@ test("each table keeps its own bill", () => {
   assert.equal(switchTable(b, "1").bills["1"].items.length, 1);
 });
 
+test("a quick add of the same dish leaves only the new units waiting", async () => {
+  const { addLines, waitingQty } = await import("../src/bills.ts");
+  const previous = { ...line(1, 2), sent: 2 };
+  const result = addLines([previous], [line(1, 1)]);
+  assert.deepEqual(result, [{ ...previous, qty: 3 }]);
+  assert.equal(waitingQty(result), 1);
+  assert.equal(previous.qty, 2);
+});
+
+test("review shows only unsent portions with their options and notes, without changing the bill", async () => {
+  const { waitingLines, waitingQty, markOrdered } = await import("../src/bills.ts");
+  const special = { ...line(1, 3, "ไม่ใส่ผัก"), detail: "เส้นเล็ก", options: ["เส้นเล็ก"], price: 65 };
+  const items = [{ ...line(0, 2), sent: 2 }, { ...special, sent: 2 }, line(1, 2)];
+  const current = book("2", { 2: bill(items, 10) });
+  const before = structuredClone(current);
+  const review = waitingLines(items);
+  assert.deepEqual(review, [{ ...special, qty: 1 }, line(1, 2)]);
+  assert.equal(waitingQty(review), waitingQty(items));
+  assert.deepEqual(current, before);
+  assert.deepEqual(waitingLines(markOrdered(current).bills["2"].items), []);
+});
+
 test("a bill without a table follows to the chosen table and adds up", () => {
   const b = switchTable(
     book("", { "": bill([line(0, 1)]), 1: bill([line(0, 2)]) }),

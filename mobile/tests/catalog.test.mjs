@@ -1,6 +1,6 @@
 import { test } from "node:test";
 import assert from "node:assert/strict";
-import { customize, prepareOptions } from "../src/catalog.ts";
+import { categoryFilters, customize, prepareOptions } from "../src/catalog.ts";
 
 const meal = {
   productId: 100,
@@ -29,4 +29,22 @@ test("preparing a configured order or a drink preserves its current options", ()
   const drink = { ...meal, categoryName: "เครื่องดื่ม" };
   assert.equal(prepareOptions(configured), configured);
   assert.equal(prepareOptions(drink), drink);
+});
+
+test("related categories share one filter and empty ones are hidden", () => {
+  const names = [
+    "ทั้งหมด",
+    "ก๋วยเตี๋ยว",
+    "เกาเหลา",
+    "เครื่องดื่ม",
+    "ชานมไข่มุก",
+    "ของหวาน",
+    "ของฝาก",
+  ];
+  assert.deepEqual(categoryFilters(names, [1, 2, 4, 3, 6]), [
+    { label: "ทั้งหมด", members: [] },
+    { label: "ก๋วยเตี๋ยว/เกาเหลา", members: [1, 2] },
+    { label: "เครื่องดื่ม", members: [3, 4] },
+    { label: "ของฝาก", members: [6] },
+  ]);
 });

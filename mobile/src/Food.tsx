@@ -1,3 +1,4 @@
+import { useState } from "react";
 import { Image } from "react-native";
 import { colors } from "./theme/tokens";
 import Svg, { Circle, G, Path, Rect } from "react-native-svg";
@@ -25,10 +26,12 @@ export default function Food({
   iconId?: number;
   fill?: boolean;
 }) {
-  if (imageUrl) {
+  const [failedUrl, setFailedUrl] = useState<string>();
+  if (imageUrl && imageUrl !== failedUrl) {
     return (
       <Image
         source={{ uri: imageUrl }}
+        onError={() => setFailedUrl(imageUrl)}
         resizeMode="contain"
         style={
           fill
