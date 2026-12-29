@@ -234,6 +234,17 @@ export function payShare(
   return { table: "", bills };
 }
 
+// Paying part of a bill takes the same part of its discount, in whole baht.
+// The last payment takes whatever is left, so nothing is lost to rounding.
+export function discountNow(discount: number, paid: Line[], rest: Line[]) {
+  if (!rest.length) return discount;
+  const now = sum(paid);
+  const later = sum(rest);
+  const part = Math.round((discount * now) / (now + later || 1));
+  // Neither side can be discounted below zero.
+  return Math.min(now, Math.max(part, discount - later));
+}
+
 // picks[i] is how many of items[i] are being paid now.
 export function takeLines(items: Line[], picks: number[]) {
   const paid: Line[] = [];
@@ -312,6 +323,32 @@ export function daySales(orders: Order[], now: Date) {
     voided: list.length - counted.length,
     total: counted.reduce((total, o) => total + o.total, 0),
   };
+}
+
+// What the dashboard shows for one day's sales. Voided sales are left out.
+export function dayStats(list: Order[]) {
+  const hours: Record<number, number> = {};
+  const methods: Record<string, { total: number; count: number }> = {};
+  const items: Record<string, number> = {};
+  for (const order of list) {
+    if (order.voided) continue;
+    const hour = new Date(order.time).getHours();
+    hours[hour] = (hours[hour] ?? 0) + order.total;
+    const method = (methods[order.method] ??= { total: 0, count: 0 });
+    method.total += order.total;
+    method.count += 1;
+    // Every share lists the whole bill, so its dishes are counted once, when
+    // the last person ("k/k") pays and the bill can no longer change.
+    const [, k, n] = order.share?.match(/(\d+)\/(\d+)$/) ?? [];
+    if (k !== n) continue;
+    for (const line of order.items)
+      items[line.name] = (items[line.name] ?? 0) + line.qty;
+  }
+  const top = Object.entries(items)
+    .map(([name, qty]) => ({ name, qty }))
+    .sort((a, b) => b.qty - a.qty || a.name.localeCompare(b.name, "th"))
+    .slice(0, 5);
+  return { hours, methods, top };
 }
 
 const qtyOf = (items: Line[], productId: number) =>

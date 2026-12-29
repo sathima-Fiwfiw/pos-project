@@ -74,7 +74,7 @@ export default function Menu({
   const minTileWidth = width < 600 ? 144 : 190;
   const columns = Math.max(
     1,
-    Math.min(5, Math.floor((available + gridGap) / (minTileWidth + gridGap))),
+    Math.min(3, Math.floor((available + gridGap) / (minTileWidth + gridGap))),
   );
   const tileWidth = Math.floor((available - (columns - 1) * gridGap) / columns);
   const [query, search] = useState("");
@@ -304,7 +304,7 @@ export default function Menu({
               >
                 <View
                   style={{
-                    height: Math.max(96, Math.min(172, Math.round(tileWidth * 0.56))),
+                    height: Math.max(96, Math.min(240, Math.round(tileWidth * 0.6))),
                     width: "100%",
                     backgroundColor: colors.thumbBg,
                     alignItems: "center",

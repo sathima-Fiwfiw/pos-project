@@ -8,154 +8,29 @@ import {
   Unlink2,
   Utensils,
 } from "lucide-react-native";
-import { money, subtotal, type Order } from "./model";
-import { daySales, dueOf, keyFor, voidBlocked, type Book } from "./bills";
-import VoidDialog from "./VoidDialog";
+import { money, subtotal } from "./model";
+import { dueOf, keyFor, type Book } from "./bills";
 import { Feedback, Reveal } from "./Motion";
 import { colors, radii, shadows, spacing } from "./theme/tokens";
-import { Btn, T, box, orange, row, spread, useTheme } from "./ui";
+import { Btn, T, orange, row, useTheme } from "./ui";
 
 type Props = {
-  page: "dashboard" | "tables";
   book: Book;
   onTable: (table: string) => void;
   onMerge: (tables: string[]) => void;
   onUnmerge: (key: string) => void;
   onMove: (from: string, to: string) => void;
-  canVoid: boolean;
-  onVoid: (id: string, reason: string) => Promise<string>;
-  orders: Order[];
   onMenu: () => void;
-  dark: boolean;
 };
 
-export default function Overview({
-  page,
+export default function Tables({
   book,
   onTable,
   onMerge,
   onUnmerge,
   onMove,
-  canVoid,
-  onVoid,
-  orders,
   onMenu,
 }: Props) {
-  const c = useTheme();
-  const day = daySales(orders, new Date());
-  const [voiding, setVoiding] = useState<Order | null>(null);
-  const card = { ...box, backgroundColor: c.panel, borderColor: c.line };
-  if (page === "tables")
-    return (
-      <Tables
-        book={book}
-        onTable={onTable}
-        onMerge={onMerge}
-        onUnmerge={onUnmerge}
-        onMove={onMove}
-        onMenu={onMenu}
-      />
-    );
-  return (
-    // Also covers the void dialog inside: without this, the first tap on its
-    // confirm button only closes the keyboard.
-    <ScrollView
-      style={{ flex: 1 }}
-      keyboardShouldPersistTaps="handled"
-      contentContainerStyle={{ padding: 24, gap: 18 }}
-    >
-      <View style={spread}>
-        <T b size={24}>
-          ยอดขายวันนี้
-        </T>
-        <Btn on={onMenu} active>
-          เมนูอาหาร
-        </Btn>
-      </View>
-      <View style={card}>
-        <T b size={32} color={orange}>
-          ฿{day.total.toLocaleString("th-TH")}
-        </T>
-        <T>
-          {day.count} ออเดอร์
-          {day.voided ? " · ยกเลิก " + day.voided + " บิล (ไม่นับในยอด)" : ""}
-        </T>
-      </View>
-      <T b size={19}>
-        ประวัติการขายวันนี้
-      </T>
-      {!day.list.length && <T color={c.muted}>ยังไม่มีรายการชำระเงินวันนี้</T>}
-      {day.list
-        .slice()
-        .sort((a, b) => b.time - a.time)
-        .map((o) => (
-          <View key={o.id} style={card}>
-            <View style={[spread, { gap: spacing.sm }]}>
-              <T b flex>
-                {o.id} · {new Date(o.time).toLocaleTimeString("th-TH")}
-              </T>
-              <T
-                b
-                size={18}
-                struck={!!o.voided}
-                color={o.voided ? c.muted : undefined}
-              >
-                ฿{o.total.toLocaleString("th-TH")}
-              </T>
-            </View>
-            <T color={c.muted}>
-              {o.table} · {o.method}
-              {o.share ? " · " + o.share : ""}
-            </T>
-            <T>{o.items.map((i) => i.name + " × " + i.qty).join("  ·  ")}</T>
-            {o.voided ? (
-              <View>
-                <T b color={colors.danger}>
-                  ยกเลิกแล้ว ·{" "}
-                  {new Date(o.voided.time).toLocaleTimeString("th-TH")} · โดย{" "}
-                  {o.voided.by}
-                </T>
-                <T color={colors.danger}>เหตุผล: {o.voided.reason}</T>
-              </View>
-            ) : (
-              canVoid && (
-                <Btn
-                  label={"ยกเลิกบิล " + o.id}
-                  style={{ alignSelf: "flex-end" }}
-                  on={() => setVoiding(o)}
-                >
-                  <T b size={14} color={colors.danger}>
-                    ยกเลิกบิล
-                  </T>
-                </Btn>
-              )
-            )}
-          </View>
-        ))}
-      {voiding && (
-        <VoidDialog
-          order={voiding}
-          bills={book.bills}
-          blocked={voidBlocked(orders, book.bills, voiding)}
-          close={() => setVoiding(null)}
-          confirm={(reason) => onVoid(voiding.id, reason)}
-        />
-      )}
-    </ScrollView>
-  );
-}
-
-function Tables({
-  book,
-  onTable,
-  onMerge,
-  onUnmerge,
-  onMove,
-  onMenu,
-}: Pick<
-  Props,
-  "book" | "onTable" | "onMerge" | "onUnmerge" | "onMove" | "onMenu"
->) {
   const c = useTheme();
   const { width } = useWindowDimensions();
   const compact = width < 480;

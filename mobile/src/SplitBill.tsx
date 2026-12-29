@@ -2,7 +2,7 @@ import { useState } from "react";
 import { ScrollView, View, useWindowDimensions } from "react-native";
 import { Minus, Plus } from "lucide-react-native";
 import { money, subtotal } from "./model";
-import { dueOf, shareOf, takeLines, type Bill } from "./bills";
+import { dueOf, shareOf, discountNow, takeLines, type Bill } from "./bills";
 import { radii, spacing, touch } from "./theme/tokens";
 import { Btn, T, orange, row, spread, useTheme } from "./ui";
 
@@ -36,6 +36,9 @@ export default function SplitBill({
   const sectionGap = short ? spacing.sm : spacing.lg;
   const [picks, setPicks] = useState(() => items.map(() => 0));
   const { paid, rest } = takeLines(items, picks);
+  const off = discountNow(bill.discount, paid, rest);
+  const paying = subtotal(paid) - off;
+  const owing = subtotal(rest) - (bill.discount - off);
   const set = (index: number, qty: number) =>
     setPicks(picks.map((v, i) => (i === index ? qty : v)));
   const step = { width: compact || short ? 44 : 52, minHeight: 48, paddingHorizontal: 0 };
@@ -155,9 +158,12 @@ export default function SplitBill({
               ))}
             </View>
             <View style={spread}>
-              <T color={c.muted}>คงค้าง {money(subtotal(rest))}</T>
+              <T color={c.muted}>
+                คงค้าง {money(owing)}
+                {off ? " · รอบนี้หักส่วนลด " + money(off) : ""}
+              </T>
               <T b size={24}>
-                {money(subtotal(paid))}
+                {money(paying)}
               </T>
             </View>
           </>
@@ -184,7 +190,7 @@ export default function SplitBill({
         >
           {equal
             ? "เก็บคนที่ " + (done + 1) + " " + money(share)
-            : "ชำระส่วนที่เลือก " + money(subtotal(paid))}
+            : "ชำระส่วนที่เลือก " + money(paying)}
         </Btn>
       </View>
     </View>

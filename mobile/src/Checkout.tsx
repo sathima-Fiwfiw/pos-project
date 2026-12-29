@@ -40,7 +40,7 @@ export default function Checkout({
     ? "กลับหน้าเมนู"
     : remaining
       ? "กลับไปบิลที่ค้าง " + money(remaining)
-      : "เปิดบิลใหม่";
+      : "เสร็จสิ้น";
   const location =
     order.table === "กลับบ้าน"
       ? "กลับบ้าน"
@@ -66,23 +66,27 @@ export default function Checkout({
   return (
     <>
       <TopBar>
-        <Btn
-          plain
-          label={backLabel}
-          style={{ minWidth: 44, paddingHorizontal: spacing.sm }}
-          disabled={busy}
-          on={back}
-        >
-          <ArrowLeft color={colors.surface} />
-          {!compactHeader && <T b color={colors.surface}>{backLabel}</T>}
-        </Btn>
-        <View
-          style={{
-            height: spacing.xxl,
-            width: 1,
-            backgroundColor: colors.navbarPillBorder,
-          }}
-        />
+        {!receipt && (
+          <>
+            <Btn
+              plain
+              label={backLabel}
+              style={{ minWidth: 44, paddingHorizontal: spacing.sm }}
+              disabled={busy}
+              on={back}
+            >
+              <ArrowLeft color={colors.surface} />
+              {!compactHeader && <T b color={colors.surface}>{backLabel}</T>}
+            </Btn>
+            <View
+              style={{
+                height: spacing.xxl,
+                width: 1,
+                backgroundColor: colors.navbarPillBorder,
+              }}
+            />
+          </>
+        )}
         <View style={{ ...row, flex: 1 }}>
           {/* A long title wraps inside the bar instead of being cut off. */}
           <View style={{ flexShrink: 1 }}>
@@ -267,16 +271,6 @@ export default function Checkout({
               <T>
                 รับเงิน {money(Number(cash))} เงินทอน {money(change)}
               </T>
-            )}
-            {receipt && (
-              <Btn
-                active
-                disabled={busy}
-                on={back}
-                style={{ minHeight: touch.primaryCtaHeight, marginTop: spacing.md }}
-              >
-                กลับไปหน้าสั่งอาหาร
-              </Btn>
             )}
           </Reveal>
           {!receipt && (
@@ -493,6 +487,37 @@ export default function Checkout({
           )}
         </View>
       </ScrollView>
+      {/* Outside the scroll view, so a long bill never hides it. */}
+      {receipt && (
+        <View
+          style={{
+            alignItems: "center",
+            paddingHorizontal: vertical ? 12 : 18,
+            paddingVertical: spacing.md,
+          }}
+        >
+          <Btn
+            active
+            disabled={busy}
+            on={back}
+            style={{
+              width: vertical ? "100%" : "65%",
+              minHeight: touch.primaryCtaHeight,
+            }}
+          >
+            <View style={row}>
+              {remaining ? (
+                <ArrowLeft size={20} color={colors.surface} />
+              ) : (
+                <CheckCircle2 size={20} color={colors.surface} />
+              )}
+              <T b size={18} color={colors.surface}>
+                {backLabel}
+              </T>
+            </View>
+          </Btn>
+        </View>
+      )}
     </>
   );
 }

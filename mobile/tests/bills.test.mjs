@@ -396,3 +396,42 @@ test("only tables with a bill can be joined, and at least two bills", () => {
   const group = mergeTables(start, ["1", "2"]);
   assert.equal(mergeTables(group, ["1", "2"]), group); // one bill already
 });
+
+test("dashboard counts a shared bill's dishes once and skips voided sales", async () => {
+  const { dayStats } = await import("../src/bills.ts");
+  const line = { productId: 1, name: "noodle", price: 50, qty: 2, detail: "", options: [], note: "" };
+  const at = new Date(2026, 0, 1, 12).getTime();
+  const sale = { time: at, table: "1", items: [line], discount: 0, method: "cash" };
+  const stats = dayStats([
+    // A dish is added between the two shares; the bill still counts once.
+    { ...sale, id: "a", items: [{ ...line, qty: 1 }], total: 25, share: "x 1/2" },
+    { ...sale, id: "b", total: 75, share: "x 2/2", paidBefore: 25 },
+    { ...sale, id: "d", total: 100, voided: { time: at, reason: "x", by: "y" } },
+  ]);
+  assert.deepEqual(stats.top, [{ name: "noodle", qty: 2 }]);
+  assert.deepEqual(stats.hours, { 12: 100 });
+  assert.deepEqual(stats.methods, { cash: { total: 100, count: 2 } });
+});
+
+test("an itemised split shares the discount by price and keeps the total", async () => {
+  const { discountNow, takeLines, updateBill, dueOf } = await import("../src/bills.ts");
+  const line = (productId, price) => ({ productId, name: "p" + productId, price, qty: 1, detail: "", options: [], note: "" });
+  for (const [picks, expected] of [[[1, 0], [55, 5]], [[0, 1], [5, 55]]]) {
+    let book = { table: "1", bills: { 1: { items: [line(1, 100), line(2, 10)], discount: 50 } } };
+    const { paid, rest } = takeLines(book.bills["1"].items, picks);
+    const first = paid[0].price - discountNow(50, paid, rest);
+    book = updateBill(book, { items: rest, discount: 50 - (paid[0].price - first) });
+    assert.deepEqual([first, dueOf(book.bills["1"])], expected);
+  }
+  // Rounding: three equal dishes, ฿10 off, paid one at a time.
+  let book = { table: "1", bills: { 1: { items: [line(1, 20), line(2, 20), line(3, 20)], discount: 10 } } };
+  let total = 0;
+  while (book.bills["1"]) {
+    const { paid, rest } = takeLines(book.bills["1"].items, [1]);
+    const { discount } = book.bills["1"];
+    const off = discountNow(discount, paid, rest);
+    total += paid[0].price - off;
+    book = updateBill(book, { items: rest, discount: discount - off });
+  }
+  assert.equal(total, 50);
+});

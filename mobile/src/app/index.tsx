@@ -17,6 +17,7 @@ import {
   payShare,
   shareOf,
   switchTable,
+  discountNow,
   takeLines,
   toggleSoldOut,
   unmergeTables,
@@ -29,6 +30,7 @@ import { Btn, T, Theme, light, night, navy, orange, row } from "../ui";
 import Menu from "../Menu";
 import type { Choice } from "../SplitBill";
 import Checkout from "../Checkout";
+import Dashboard from "../Dashboard";
 import Overview from "../Overview";
 import { syncRegister } from "../register-sync";
 import {
@@ -137,7 +139,9 @@ function Register({ session }: { session: BranchSession | null }) {
     rest: Line[];
     owed: number;
     left: number;
-  }>({ rest: [], owed: 0, left: 0 });
+    // The discount the unpaid items still carry.
+    discount: number;
+  }>({ rest: [], owed: 0, left: 0, discount: 0 });
   const [orders, setOrders] = useState<Order[]>([]);
   const [ready, setReady] = useState(false);
   const [busy, setBusy] = useState(false);
@@ -284,7 +288,7 @@ function Register({ session }: { session: BranchSession | null }) {
     if (choice && "people" in choice) {
       const total = shareOf(bill, choice.people);
       const done = bill?.split?.done ?? 0;
-      setAfter({ rest: [], owed: dueOf(bill) - total, left: choice.people });
+      setAfter({ rest: [], owed: dueOf(bill) - total, left: choice.people, discount });
       setSale({
         ...sale,
         items,
@@ -297,9 +301,9 @@ function Register({ session }: { session: BranchSession | null }) {
         items,
         choice?.picks ?? items.map((line) => line.qty),
       );
-      // The bill discount is applied to whichever payment closes the bill.
-      const off = split.rest.length ? 0 : discount;
-      setAfter({ rest: split.rest, owed: subtotal(split.rest), left: 0 });
+      const off = discountNow(discount, split.paid, split.rest);
+      const kept = discount - off;
+      setAfter({ rest: split.rest, owed: subtotal(split.rest) - kept, left: 0, discount: kept });
       setSale({
         ...sale,
         items: split.paid,
@@ -330,7 +334,7 @@ function Register({ session }: { session: BranchSession | null }) {
       }
       const remaining = after.left
         ? payShare(book, order.total, after.left, order.id)
-        : updateBill(book, { items: after.rest });
+        : updateBill(book, { items: after.rest, discount: after.discount });
       const next = after.left || after.rest.length ? remaining : { ...remaining, table: "" };
       await saveStore(key, next, history);
       setOrders(history);
@@ -575,12 +579,17 @@ function Register({ session }: { session: BranchSession | null }) {
                 menu();
               }}
             />
-          ) : (page === "dashboard" && canReport) || page === "tables" ? (
-            <Overview
-              page={page}
+          ) : page === "dashboard" && canReport ? (
+            <Dashboard
               orders={orders}
               book={book}
-              dark={dark}
+              canVoid={allowed(session, "pos.void")}
+              onVoid={cancelSale}
+              onMenu={menu}
+            />
+          ) : page === "tables" ? (
+            <Overview
+              book={book}
               onMenu={menu}
               onTable={(t) => {
                 setBook((b) => switchTable(b, t));
@@ -588,8 +597,6 @@ function Register({ session }: { session: BranchSession | null }) {
               }}
               onUnmerge={(key) => setBook((b) => unmergeTables(b, key))}
               onMove={(from, to) => setBook((b) => moveTable(b, from, to))}
-              canVoid={allowed(session, "pos.void")}
-              onVoid={cancelSale}
               onMerge={(tables) => {
                 setBook((b) => mergeTables(b, tables));
                 menu();
