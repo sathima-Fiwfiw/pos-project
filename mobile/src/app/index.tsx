@@ -3,7 +3,7 @@ import { colors, radii, spacing } from "../theme/tokens";
 import TopBar from "../TopBar";
 import { demo, readSession, salesKey, allowed } from "../access";
 import type { BranchSession } from "../types/pos";
-import { useState, useEffect, useRef } from "react";
+import { useState, useEffect, useRef, useCallback } from "react";
 import { View, useWindowDimensions, ScrollView } from "react-native";
 import { router, useLocalSearchParams } from "expo-router";
 import AsyncStorage from "@react-native-async-storage/async-storage";
@@ -30,12 +30,24 @@ import Menu from "../Menu";
 import type { Choice } from "../SplitBill";
 import Checkout from "../Checkout";
 import Overview from "../Overview";
+import { syncRegister } from "../register-sync";
 import {
+  API_BASE,
   fetchLiveCatalog,
   getFallbackCatalog,
   setProductAvailability,
   type LiveCatalog,
 } from "../api";
+
+function catalogSoldOut(catalog: LiveCatalog, pending: Record<string, boolean>) {
+  const serverSoldOut = new Set(catalog.soldOutIds);
+  return catalog.items
+    .filter(({ remoteId, productId }) => {
+      const available = remoteId ? pending[remoteId] : undefined;
+      return available === undefined ? serverSoldOut.has(productId) : !available;
+    })
+    .map(({ productId }) => productId);
+}
 
 export default function POS() {
   const [session, setSession] = useState<BranchSession | null>(null);
@@ -80,12 +92,28 @@ export default function POS() {
         )}
       </View>
     );
-  return <Register session={session} />;
+  return <Register key={salesKey(session)} session={session} />;
 }
-const readStore = (key: string) =>
-  Promise.all(
-    [key, key + ".open", key + ".soldout"].map((k) => AsyncStorage.getItem(k)),
-  );
+async function readStore(key: string) {
+  const [snapshot, data, open, sold] = await AsyncStorage.multiGet([
+    key + ".snapshot",
+    key,
+    key + ".open",
+    key + ".soldout",
+  ]);
+  const current = snapshot[1]
+    ? (JSON.parse(snapshot[1]) as { book: Book; sales: Order[] })
+    : null;
+  return {
+    orders: current?.sales ?? (data[1] ? JSON.parse(data[1]) as Order[] : []),
+    book: current?.book ?? (open[1] ? JSON.parse(open[1]) as Book : { table: "", bills: {} }),
+    soldOut: sold[1] ? JSON.parse(sold[1]) as number[] : [],
+  };
+}
+
+function saveStore(key: string, book: Book, sales: Order[]) {
+  return AsyncStorage.setItem(key + ".snapshot", JSON.stringify({ book, sales }));
+}
 
 function Register({ session }: { session: BranchSession | null }) {
   const key = salesKey(session);
@@ -97,8 +125,12 @@ function Register({ session }: { session: BranchSession | null }) {
   const { table } = book;
   const items = book.bills[table]?.items ?? [];
   const discount = book.bills[table]?.discount ?? 0;
-  const openKey = key + ".open";
   const soldKey = key + ".soldout";
+  const catalogKey = key + ".catalog." + API_BASE;
+  const pendingKey = catalogKey + ".availability";
+  const pendingAvailability = useRef<Record<string, boolean>>({});
+  const loadingCatalog = useRef(false);
+  const [availabilityPending, setAvailabilityPending] = useState(false);
   const [soldOut, setSoldOut] = useState<number[]>([]);
   // What stays on the table once the bill on the checkout screen is paid.
   const [after, setAfter] = useState<{
@@ -111,6 +143,8 @@ function Register({ session }: { session: BranchSession | null }) {
   const [busy, setBusy] = useState(false);
   const lock = useRef(false);
   const [error, setError] = useState("");
+  const syncingRegister = useRef(false);
+  const [registerPending, setRegisterPending] = useState(false);
   const [sale, setSale] = useState<Order | null>(null);
   const { page } = useLocalSearchParams<{ page?: string }>();
   const go = (page: string) => router.setParams({ page });
@@ -124,32 +158,38 @@ function Register({ session }: { session: BranchSession | null }) {
   const [catalogStatus, setCatalogStatus] = useState<
     "loading" | "live" | "offline"
   >("loading");
-  async function loadCatalog() {
+  const loadCatalog = useCallback(async () => {
+    if (loadingCatalog.current) return;
+    loadingCatalog.current = true;
     try {
+      for (const [id, available] of Object.entries(pendingAvailability.current)) {
+        try {
+          await setProductAvailability(id, available);
+          if (pendingAvailability.current[id] === available) {
+            delete pendingAvailability.current[id];
+            await AsyncStorage.setItem(pendingKey, JSON.stringify(pendingAvailability.current));
+          }
+        } catch {
+          // Keep the local choice until the server acknowledges it.
+        }
+      }
       const next = await fetchLiveCatalog();
       setLiveCatalog(next);
-      setSoldOut(next.soldOutIds);
+      setSoldOut(catalogSoldOut(next, pendingAvailability.current));
       setCatalogStatus("live");
+      await AsyncStorage.setItem(catalogKey, JSON.stringify(next));
     } catch {
       setCatalogStatus("offline");
+    } finally {
+      setAvailabilityPending(Object.keys(pendingAvailability.current).length > 0);
+      loadingCatalog.current = false;
     }
-  }
-  // `ready` lets the save effects write, so it is only set after open bills
-  // and the sold-out list have been read, never from the history alone.
-  function restore([data, open, sold]: (string | null)[]) {
-    if (sold) setSoldOut(JSON.parse(sold));
-    if (data) setOrders(JSON.parse(data));
-    if (open) setBook(JSON.parse(open));
-    setReady(true);
-  }
+  }, [catalogKey, pendingKey, setSoldOut]);
   async function reload() {
     if (refreshing) return;
     refresh(true);
     try {
-      if (ready) {
-        const data = await AsyncStorage.getItem(key);
-        setOrders(data ? JSON.parse(data) : []);
-      } else restore(await readStore(key));
+      if (!ready) await restoreRegister();
       await loadCatalog();
       tick(new Date());
       setError("");
@@ -159,22 +199,73 @@ function Register({ session }: { session: BranchSession | null }) {
       refresh(false);
     }
   }
+  const restoreRegister = useCallback(async () => {
+    const [stored, entries] = await Promise.all([
+      readStore(key),
+      AsyncStorage.multiGet([catalogKey, pendingKey]),
+    ]);
+    const cached = entries[0][1];
+    const pending = entries[1][1];
+    pendingAvailability.current = pending ? JSON.parse(pending) : {};
+    setAvailabilityPending(Object.keys(pendingAvailability.current).length > 0);
+    if (cached) {
+      const catalog: LiveCatalog = JSON.parse(cached);
+      setLiveCatalog(catalog);
+      stored.soldOut = catalogSoldOut(catalog, pendingAvailability.current);
+    }
+    setSoldOut(stored.soldOut);
+    setOrders(stored.orders);
+    setBook(stored.book);
+    setReady(true);
+  }, [catalogKey, key, pendingKey, setAvailabilityPending, setBook, setSoldOut]);
   useEffect(() => {
     const timer = setInterval(() => tick(new Date()), 10000);
-    readStore(key)
-      .then((res) => {
-        restore(res);
+    const retry = setInterval(() => {
+      if (Object.keys(pendingAvailability.current).length) void loadCatalog();
+    }, 15000);
+    restoreRegister()
+      .then(() => {
         void loadCatalog();
       })
       .catch(() => setError("อ่านบิลในเครื่องไม่ได้ กรุณาเปิดแอปใหม่"));
-    return () => clearInterval(timer);
-  }, [key]);
+    return () => {
+      clearInterval(timer);
+      clearInterval(retry);
+    };
+  }, [loadCatalog, restoreRegister]);
   useEffect(() => {
     if (!ready) return;
-    AsyncStorage.setItem(openKey, JSON.stringify(book)).catch(() =>
+    saveStore(key, book, orders).catch(() =>
       setError("บันทึกบิลที่ค้างไว้ไม่สำเร็จ"),
     );
-  }, [book, openKey, ready]);
+  }, [book, key, orders, ready]);
+  useEffect(() => {
+    if (!ready) return;
+    let active = true;
+    let saved = false;
+    async function upload() {
+      if (!active || saved) return;
+      setRegisterPending(true);
+      if (syncingRegister.current) return;
+      syncingRegister.current = true;
+      try {
+        await syncRegister(key, book, orders);
+        saved = true;
+        if (active) setRegisterPending(false);
+      } catch {
+        // Keep the current local sale and retry while this register is open.
+      } finally {
+        syncingRegister.current = false;
+      }
+    }
+    const initial = setTimeout(() => void upload(), 300);
+    const retry = setInterval(() => void upload(), 5000);
+    return () => {
+      active = false;
+      clearTimeout(initial);
+      clearInterval(retry);
+    };
+  }, [book, key, orders, ready]);
   useEffect(() => {
     if (!ready) return;
     AsyncStorage.setItem(soldKey, JSON.stringify(soldOut)).catch(() =>
@@ -237,14 +328,14 @@ function Register({ session }: { session: BranchSession | null }) {
           return;
         }
       }
-      await AsyncStorage.setItem(key, JSON.stringify(history));
+      const remaining = after.left
+        ? payShare(book, order.total, after.left, order.id)
+        : updateBill(book, { items: after.rest });
+      const next = after.left || after.rest.length ? remaining : { ...remaining, table: "" };
+      await saveStore(key, next, history);
       setOrders(history);
       setSale(order);
-      setBook((b) => {
-        if (after.left) return payShare(b, order.total, after.left, order.id);
-        const next = updateBill(b, { items: after.rest });
-        return after.rest.length ? next : { ...next, table: "" };
-      });
+      setBook(next);
       setError("");
     } catch {
       setError("บันทึกไม่สำเร็จ กรุณาตรวจสอบพื้นที่แล้วลองอีกครั้ง");
@@ -283,10 +374,7 @@ function Register({ session }: { session: BranchSession | null }) {
         return "ยกเลิกไม่ได้: ให้ปิดบิลที่จ่ายค้างไว้ก่อน";
       if (next.orders === orders) return "";
       // Saved together: the record and what the open bill owes must agree.
-      await AsyncStorage.multiSet([
-        [key, JSON.stringify(next.orders)],
-        [openKey, JSON.stringify(next.book)],
-      ]);
+      await saveStore(key, next.book, next.orders);
       setOrders(next.orders);
       setBook(next.book);
       return "";
@@ -471,6 +559,8 @@ function Register({ session }: { session: BranchSession | null }) {
           </TopBar>
         )}
         {!!error && <T color={colors.danger}>{error}</T>}
+        {registerPending && <T color={c.muted}>รอซิงก์บิลและยอดขาย</T>}
+        {availabilityPending && <T color={c.muted}>รอซิงก์สถานะของหมด</T>}
         <Entrance key={checkout ? "pay" : page || "menu"}>
           {checkout ? (
             <Checkout
@@ -508,10 +598,10 @@ function Register({ session }: { session: BranchSession | null }) {
           ) : (
             <Menu
               items={items}
-              setItems={(next) =>
+              setItems={(next, editedIndex) =>
                 setBook((b) =>
                   canChange(b.bills[b.table]?.items ?? [], next, soldOut)
-                    ? updateBill(b, { items: next })
+                    ? updateBill(b, { items: next }, editedIndex)
                     : b,
                 )
               }
@@ -523,12 +613,14 @@ function Register({ session }: { session: BranchSession | null }) {
                 const target = liveCatalog.items.find(
                   (item) => item.productId === id,
                 );
-                if (target?.remoteId && catalogStatus === "live") {
-                  void setProductAvailability(
-                    target.remoteId,
-                    !willBeSoldOut,
-                  ).catch(() =>
-                    setError("อัปเดตสถานะของหมดลงฐานข้อมูลไม่สำเร็จ"),
+                if (target?.remoteId) {
+                  pendingAvailability.current[target.remoteId] = !willBeSoldOut;
+                  setAvailabilityPending(true);
+                  void AsyncStorage.setItem(
+                    pendingKey,
+                    JSON.stringify(pendingAvailability.current),
+                  ).then(() => loadCatalog()).catch(() =>
+                    setError("บันทึกสถานะของหมดในเครื่องไม่สำเร็จ"),
                   );
                 }
               }}

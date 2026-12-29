@@ -9,6 +9,7 @@ import { CategoriesService } from './categories/categories.service.js';
 import { IngredientsController } from './ingredients/ingredients.controller.js';
 import { IngredientsService } from './ingredients/ingredients.service.js';
 import { PrismaModule } from './prisma/prisma.module.js';
+import { PosRegisterController } from './pos-register.controller.js';
 import { ProductsController } from './products/products.controller.js';
 import { ProductsService } from './products/products.service.js';
 import { RecipesController } from './recipes/recipes.controller.js';
@@ -29,6 +30,7 @@ export const { ObserveModule, ObserveInstrument } = createObserveModule();
   ],
   controllers: [
     AppController,
+    PosRegisterController,
     CategoriesController,
     ProductsController,
     IngredientsController,

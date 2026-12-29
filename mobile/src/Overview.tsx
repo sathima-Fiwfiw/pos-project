@@ -295,6 +295,8 @@ function Tables({
                         ? "จ่ายบางส่วนแล้ว"
                         : others.length
                           ? "รวมกับ " + others.join(", ")
+                          : joining && !bill
+                            ? "ไม่มีบิลให้รวม"
                           : moving?.from && !bill
                             ? "ย้ายมาที่นี่"
                             : on

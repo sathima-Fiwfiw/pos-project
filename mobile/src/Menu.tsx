@@ -26,7 +26,7 @@ import SplitBill, { type Choice } from "./SplitBill";
 import { dueOf, sameLine, type Bill } from "./bills";
 type Props = {
   items: Line[];
-  setItems: (lines: Line[]) => void;
+  setItems: (lines: Line[], editedIndex?: number) => void;
   discount: number;
   setDiscount: (n: number) => void;
   table: string;
@@ -118,7 +118,7 @@ export default function Menu({
   const due = dueOf(bill);
   function change(index: number, line: Line) {
     if (index >= 0)
-      return setItems(items.map((v, i) => (i === index ? line : v)));
+      return setItems(items.map((v, i) => (i === index ? line : v)), index);
     const match = items.findIndex((item) => sameLine(item, line));
     if (match < 0) setItems([...items, line]);
     else change(match, { ...line, qty: items[match].qty + line.qty });
@@ -149,7 +149,7 @@ export default function Menu({
                 }}
               >
                 <T b size={11} color={colors.successText}>
-                  ● ซิงก์ฐานข้อมูล pos_db
+                  ● เชื่อมต่อฐานข้อมูล
                 </T>
               </View>
             )}

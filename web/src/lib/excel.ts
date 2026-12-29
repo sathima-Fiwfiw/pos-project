@@ -298,7 +298,7 @@ export function parseProductsSheet(
     if (
       statusLower &&
       (statusLower.includes('ยังไม่เปิดขาย') ||
-        statusLower.includes('ปิด') ||
+        statusLower.startsWith('ปิด') ||
         ['false', '0', 'no', 'n', 'ไม่'].includes(statusLower))
     ) {
       isAvailable = false;
