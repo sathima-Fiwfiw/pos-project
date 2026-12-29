@@ -1,0 +1,32 @@
+import { test } from "node:test";
+import assert from "node:assert/strict";
+import { customize, prepareOptions } from "../src/catalog.ts";
+
+const meal = {
+  productId: 100,
+  categoryName: "อาหารจานเดียว",
+  basePrice: 120,
+  price: 120,
+  qty: 2,
+  options: [],
+  detail: "",
+  note: "ไม่ใส่ต้นหอม",
+};
+
+test("an existing backend meal can be edited with size and spice options", () => {
+  const line = prepareOptions(meal);
+  assert.deepEqual(line.options, ["", "", "ธรรมดา", "ไม่เผ็ด"]);
+  assert.equal(line.price, 120);
+  const special = customize(line, ["", "", "พิเศษ", "เผ็ดน้อย"]);
+  assert.equal(special.price * special.qty, 260);
+  assert.equal(special.detail, "พิเศษ · เผ็ดน้อย");
+  assert.equal(special.note, meal.note);
+  assert.equal(customize(special, line.options).price, 120);
+});
+
+test("preparing a configured order or a drink preserves its current options", () => {
+  const configured = { ...meal, options: ["", "", "พิเศษ", "ไม่เผ็ด"] };
+  const drink = { ...meal, categoryName: "เครื่องดื่ม" };
+  assert.equal(prepareOptions(configured), configured);
+  assert.equal(prepareOptions(drink), drink);
+});

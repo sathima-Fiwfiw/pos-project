@@ -1,9 +1,9 @@
-import { colors, shadows } from "./theme/tokens";
+import { colors, radii, shadows, spacing, touch } from "./theme/tokens";
 import { useState } from "react";
 import { ScrollView, View, TextInput, useWindowDimensions } from "react-native";
 import { X } from "lucide-react-native";
 import { Line, money } from "./model";
-import { categoryOf, catalog, customize, extras } from "./catalog";
+import { categoryOf, catalog, customize, extras, isMeal, prepareOptions } from "./catalog";
 import Food from "./Food";
 import { Btn, Qty, T, regular, spread, useTheme, orange } from "./ui";
 
@@ -20,27 +20,28 @@ export default function Customize({
   close,
   save,
   maxQty,
+  editing,
 }: {
   item: Line;
   close: () => void;
   save: (line: Line) => void;
   maxQty?: number;
+  editing: boolean;
 }) {
-  const [line, set] = useState(item);
+  const [line, set] = useState(() => prepareOptions(item));
   const c = useTheme();
   const { width, height } = useWindowDimensions();
   const hasOptions = line.options.length > 0;
-  const split = width > height && width >= 860 && hasOptions;
+  const meal = isMeal(line);
+  const gutter = width < 480 ? spacing.sm : spacing.lg;
+  const dialogWidth = Math.min(width - gutter * 2, hasOptions ? 920 : 480);
+  const narrow = dialogWidth < 480;
+  const split = dialogWidth >= 800 && width > height;
+  const padding = narrow ? spacing.md : spacing.lg;
   const base = line.basePrice ?? catalog[line.productId]?.price ?? line.price;
   const isKaolao = line.categoryName
     ? line.categoryName === "เกาเหลา"
     : categoryOf(line.productId) === 2;
-  const formula = [
-    money(base),
-    ...line.options
-      .filter((option) => extras[option])
-      .map((option) => option + " " + money(extras[option])),
-  ].join(" + ");
   const regularVeg = !line.options.some((option) =>
     groups[5].slice(2).includes(option),
   );
@@ -65,26 +66,24 @@ export default function Customize({
       style={{
         ...shadows.modal,
         backgroundColor: c.panel,
-        width: Math.min(width - 36, hasOptions ? 920 : 480),
-        height: hasOptions
-          ? Math.min(height - 48, split ? 700 : 1100)
-          : undefined,
-        maxHeight: height - 48,
-        borderRadius: 16,
+        width: dialogWidth,
+        maxHeight: height - gutter * 2,
+        borderRadius: radii.panel,
         overflow: "hidden",
       }}
     >
       <View
         style={{
           ...spread,
-          height: 56,
-          paddingHorizontal: 20,
+          minHeight: touch.minSize + spacing.sm,
+          flexShrink: 0,
+          paddingHorizontal: padding,
           borderBottomWidth: 1,
           borderColor: c.line,
         }}
       >
-        <T b flex size={width < 600 ? 14 : 17}>
-          {hasOptions ? "ปรับแต่งออเดอร์ — เลือกเส้นและท็อปปิ้ง" : "ปรับแต่งออเดอร์"}
+        <T b flex size={narrow ? 15 : 17}>
+          ปรับแต่งออเดอร์
         </T>
         <Btn
           style={{ width: 44, minHeight: 44, paddingHorizontal: 0 }}
@@ -95,6 +94,7 @@ export default function Customize({
         </Btn>
       </View>
       <ScrollView
+        style={{ flexGrow: 0, flexShrink: 1 }}
         keyboardShouldPersistTaps="handled"
         contentContainerStyle={{
           flexDirection: split ? "row" : "column",
@@ -103,8 +103,8 @@ export default function Customize({
       >
         <View
           style={{
-            width: split ? Math.min(328, width * 0.35) : "100%",
-            padding: 20,
+            width: split ? Math.floor(dialogWidth * 0.35) : "100%",
+            padding,
             gap: 10,
             borderRightWidth: split ? 1 : 0,
             borderColor: c.line,
@@ -113,7 +113,7 @@ export default function Customize({
           <View
             style={{
               backgroundColor: colors.thumbBg,
-              height: split ? 220 : 144,
+              height: split ? 200 : narrow || height < 600 ? 112 : 144,
               justifyContent: "center",
               borderRadius: 16,
               alignItems: "center",
@@ -134,11 +134,6 @@ export default function Customize({
           <T b size={16}>
             ราคาเริ่มต้น {money(base)}
           </T>
-          {hasOptions && (
-            <T size={13} color={c.muted}>
-              เลือกชนิดเส้น น้ำซุป ขนาด ความเผ็ด และท็อปปิ้งก่อนเพิ่มเข้าบิล
-            </T>
-          )}
           <T b>หมายเหตุสำหรับครัว</T>
           <TextInput
             accessibilityLabel="หมายเหตุครัว"
@@ -172,22 +167,25 @@ export default function Customize({
               <T b size={13}>
                 ตัวเลือกปัจจุบัน
               </T>
-              <T size={13}>{line.options.filter(Boolean).join(" · ")}</T>
+              <T size={13}>
+                {line.options.filter(Boolean).join(" · ")}
+                {line.price !== base && " · " + money(line.price) + "/รายการ"}
+              </T>
             </View>
           )}
         </View>
-        {line.options.length > 0 && (
+        {hasOptions && (
           <View
             style={{
               flexGrow: 1,
               flexBasis: split ? 0 : "auto",
-              paddingHorizontal: 24,
+              paddingHorizontal: padding,
               paddingVertical: 14,
               gap: 8,
             }}
           >
             {groups.map(([title, ...choices], i) =>
-              i === 0 && isKaolao ? null : (
+              (meal && i !== 2 && i !== 3) || (i === 0 && isKaolao) ? null : (
                 <View key={title} style={{ gap: 4 }}>
                   <View
                     style={{
@@ -197,7 +195,7 @@ export default function Customize({
                     }}
                   >
                     <T b size={14}>
-                      {i + 1}. {title}
+                      {title}
                     </T>
                     {i < 2 && (
                       <View
@@ -270,9 +268,10 @@ export default function Customize({
       <View
         style={{
           ...spread,
-          paddingHorizontal: 20,
-          paddingVertical: 12,
-          minHeight: 80,
+          paddingHorizontal: padding,
+          paddingVertical: spacing.md,
+          gap: spacing.sm,
+          flexShrink: 0,
           borderTopWidth: 1,
           borderColor: c.line,
         }}
@@ -282,27 +281,17 @@ export default function Customize({
           max={maxQty}
           set={(qty) => set({ ...line, qty })}
         />
-        {width > 680 && (
-          <View style={{ flex: 1, alignItems: "flex-end", paddingRight: 12 }}>
-            <T size={13} color={c.muted}>
-              {formula} = {money(line.price)}
-              {hasOptions ? "/ชาม" : "/รายการ"}
-            </T>
-            <T b size={14}>
-              จำนวน {line.qty} {hasOptions ? "ชาม" : "รายการ"} · รวมสุทธิ{" "}
-              {money(line.price * line.qty)}
-            </T>
-          </View>
-        )}
         <Btn
           active
           style={{
-            minHeight: 52,
-            ...(width > 680 ? { width: 240 } : { flex: 1 }),
+            minHeight: touch.primaryCtaHeight,
+            flex: 1,
+            maxWidth: 320,
+            paddingHorizontal: spacing.sm,
           }}
           on={() => save(line)}
         >
-          {"เพิ่มเข้าบิล  " + money(line.price * line.qty)}
+          {(editing ? "บันทึก  " : "เพิ่มเข้าบิล  ") + money(line.price * line.qty)}
         </Btn>
       </View>
     </View>

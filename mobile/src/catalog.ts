@@ -38,6 +38,13 @@ export const catalog: Line[] = [
 // Keep existing product IDs stable for receipts already saved on the device.
 const categoryIds = [1, 1, 1, 1, 1, 1, 1, 2, 3, 4, 1, 2, 2, 2, 3, 3, 3, 4];
 export const categoryOf = (id: number) => categoryIds[id];
+export const isMeal = (line: Line) => line.categoryName === "อาหารจานเดียว";
+
+export function prepareOptions(line: Line): Line {
+  if (!isMeal(line) || line.options.length) return line;
+  return { ...line, options: ["", "", "ธรรมดา", "ไม่เผ็ด"] };
+}
+
 export const extras: Record<string, number> = {
   พิเศษ: 10,
   กากหมูเจียว: 10,

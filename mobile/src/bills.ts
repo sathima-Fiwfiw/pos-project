@@ -29,13 +29,16 @@ export const shareOf = (bill: Bill | undefined, left: number) =>
 export const keyFor = (bills: Book["bills"], table: string) =>
   Object.keys(bills).find((key) => key.split("+").includes(table)) ?? table;
 
-const same = (a: Line, b: Line) =>
-  a.productId === b.productId && a.detail === b.detail && a.note === b.note;
+export const sameLine = (a: Line, b: Line) =>
+  a.productId === b.productId &&
+  a.price === b.price &&
+  a.detail === b.detail &&
+  a.note === b.note;
 
 function addLines(into: Line[], lines: Line[]) {
   const result = [...into];
   for (const line of lines) {
-    const i = result.findIndex((v) => same(v, line));
+    const i = result.findIndex((v) => sameLine(v, line));
     if (i < 0) result.push(line);
     else result[i] = { ...result[i], qty: result[i].qty + line.qty };
   }
@@ -109,7 +112,7 @@ function separate(key: string, bill: Bill) {
   for (const line of bill.items) {
     let left = line.qty;
     for (const [table, part] of parts) {
-      const had = part.items.find((v) => same(v, line));
+      const had = part.items.find((v) => sameLine(v, line));
       const qty = Math.min(left, had?.qty ?? 0);
       if (qty) give(table, line, qty);
       left -= qty;
@@ -134,17 +137,21 @@ export function mergeTables(book: Book, tables: string[]): Book {
     .flatMap((key) => key.split("+"))
     .sort((a, b) => Number(a) - Number(b))
     .join("+");
-  // Money already taken belongs to one bill; it cannot be re-divided.
-  if (keys.some((key) => book.bills[key]?.paid)) return book;
+  // Joining is for settling bills together, so it takes two of them. Money
+  // already taken belongs to one bill; it cannot be re-divided.
+  if (
+    keys.length < 2 ||
+    keys.some((key) => !book.bills[key] || book.bills[key].paid)
+  )
+    return book;
   const bills = { ...book.bills };
   const parts: Record<string, Bill> = {};
   for (const key of keys) {
     const bill = bills[key];
-    if (bill)
-      Object.assign(
-        parts,
-        key.includes("+") ? separate(key, bill) : { [key]: bill },
-      );
+    Object.assign(
+      parts,
+      key.includes("+") ? separate(key, bill) : { [key]: bill },
+    );
     delete bills[key];
   }
   let items: Line[] = [];
@@ -154,7 +161,7 @@ export function mergeTables(book: Book, tables: string[]): Book {
     items = addLines(items, part.items);
     discount += part.discount;
   }
-  if (items.length) bills[table] = { items, discount, parts };
+  bills[table] = { items, discount, parts };
   return { table, bills };
 }
 

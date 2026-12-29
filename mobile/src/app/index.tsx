@@ -311,9 +311,11 @@ function Register({ session }: { session: BranchSession | null }) {
             >
               <Soup color={colors.surface} />
             </View>
-            <T color={colors.surface} b size={compact ? 15 : 19}>
-              ก๋วยเตี๋ยวป๊อกป๊อก
-            </T>
+            {width >= 600 && (
+              <T color={colors.surface} b size={compact ? 15 : 19}>
+                ก๋วยเตี๋ยวป๊อกป๊อก
+              </T>
+            )}
             {width >= 1200 && (
               <View
                 style={{
@@ -337,7 +339,7 @@ function Register({ session }: { session: BranchSession | null }) {
               contentContainerStyle={{
                 ...row,
                 flexGrow: 1,
-                justifyContent: "center",
+                justifyContent: compact ? "flex-start" : "center",
               }}
             >
               {!checkout &&

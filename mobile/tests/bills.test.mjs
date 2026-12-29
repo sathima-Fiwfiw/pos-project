@@ -32,6 +32,16 @@ const line = (productId, qty, note = "") => ({
 const book = (table, bills) => ({ table, bills });
 const bill = (items, discount = 0) => ({ items, discount });
 
+test("joining tables keeps separate prices for the same customized item", () => {
+  const special = { ...line(0, 1), detail: "พิเศษ", price: 60 };
+  const joined = mergeTables(book("1", {
+    "1": bill([special]),
+    "2": bill([{ ...special, price: 70 }]),
+  }), ["1", "2"]);
+  assert.equal(dueOf(joined.bills["1+2"]), 130);
+  assert.equal(joined.bills["1+2"].items.length, 2);
+});
+
 test("each table keeps its own bill", () => {
   let b = switchTable(book("", {}), "1");
   b = updateBill(b, { items: [line(0, 1)] });
@@ -337,4 +347,13 @@ test("a linked share, or one whose bill has closed, can still be voided", () => 
   const linked = payShare(book("4", { 4: bill([line(0, 1)]) }), 50, 2, "#1");
   assert.equal(voidBlocked([share], linked.bills, share), false);
   assert.equal(voidBlocked([share], {}, share), false);
+});
+
+test("only tables with a bill can be joined, and at least two bills", () => {
+  const start = two();
+  assert.equal(mergeTables(start, ["1", "7"]), start); // 7 is empty
+  assert.equal(mergeTables(start, ["1", "2", "7"]), start);
+  assert.equal(mergeTables(start, ["7", "8"]), start);
+  const group = mergeTables(start, ["1", "2"]);
+  assert.equal(mergeTables(group, ["1", "2"]), group); // one bill already
 });

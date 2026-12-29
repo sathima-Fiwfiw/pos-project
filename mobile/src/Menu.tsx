@@ -1,6 +1,6 @@
 import { Feedback, Entrance, Reveal } from "./Motion";
 import { colors, shadows, touch } from "./theme/tokens";
-import { useState } from "react";
+import { useRef, useState, type ComponentRef } from "react";
 import {
   View,
   ScrollView,
@@ -18,12 +18,12 @@ import {
   RotateCcw,
 } from "lucide-react-native";
 import { Line, money, subtotal } from "./model";
-import { catalog, categories, categoryOf } from "./catalog";
+import { catalog, categories, categoryOf, isMeal } from "./catalog";
 import { Btn, T, Qty, spread, row, regular, orange, useTheme } from "./ui";
 import Food from "./Food";
 import Customize from "./Customize";
 import SplitBill, { type Choice } from "./SplitBill";
-import { dueOf, type Bill } from "./bills";
+import { dueOf, sameLine, type Bill } from "./bills";
 type Props = {
   items: Line[];
   setItems: (lines: Line[]) => void;
@@ -62,17 +62,24 @@ export default function Menu({
   const activeCategories = menuCategories ?? categories;
   const getCategoryIndex = (productId: number) =>
     categoryOfId ? categoryOfId[productId] : categoryOf(productId);
-  const { width } = useWindowDimensions();
-  const portrait = width < 1024;
+  const { width, height } = useWindowDimensions();
+  const portrait = width < 1024 || width < height;
+  const padding = width < 600 ? 12 : 20;
+  const cartWidth = Math.min(460, Math.max(320, Math.round(width * 0.31)));
+  const gridGap = width < 600 ? 12 : 16;
   const c = useTheme();
   const [gridWidth, setGridWidth] = useState(0);
-  const columns = portrait ? 2 : 3;
-  const tileWidth = gridWidth
-    ? Math.floor((gridWidth - (columns - 1) * 16) / columns)
-    : undefined;
+  const scroll = useRef<ComponentRef<typeof ScrollView>>(null);
+  const cartOffset = useRef(0);
+  const available = gridWidth || width - padding * 2 - (portrait ? 0 : cartWidth);
+  const minTileWidth = width < 600 ? 144 : 190;
+  const columns = Math.max(
+    1,
+    Math.min(5, Math.floor((available + gridGap) / (minTileWidth + gridGap))),
+  );
+  const tileWidth = Math.floor((available - (columns - 1) * gridGap) / columns);
   const [query, search] = useState("");
   const [category, select] = useState(1);
-  const [all, expand] = useState(false);
   // While marking items sold out, tapping a card toggles it instead of adding.
   const [marking, setMarking] = useState(false);
   const [editing, setEditing] = useState<{
@@ -104,40 +111,28 @@ export default function Menu({
         getCategoryIndex(p.productId) === safeCategory) &&
       p.name.includes(query.trim()),
   );
-  const [searchOpen, showSearch] = useState(false);
   const tall = portrait && width >= 700;
   const count = items.length;
-  const compact =
-    portrait &&
-    activeCategories[safeCategory] === "ก๋วยเตี๋ยว" &&
-    products.length > 3 &&
-    !query &&
-    !all;
   const amount = subtotal(items);
   const paid = bill?.paid ?? 0;
   const due = dueOf(bill);
   function change(index: number, line: Line) {
     if (index >= 0)
       return setItems(items.map((v, i) => (i === index ? line : v)));
-    const match = items.findIndex(
-      (v) =>
-        v.productId === line.productId &&
-        v.detail === line.detail &&
-        v.note === line.note,
-    );
+    const match = items.findIndex((item) => sameLine(item, line));
     if (match < 0) setItems([...items, line]);
     else change(match, { ...line, qty: items[match].qty + line.qty });
   }
   const menu = (
     <View
       style={{
-        paddingHorizontal: 20,
+        paddingHorizontal: padding,
         paddingVertical: tall ? 10 : 16,
         gap: tall ? 14 : 16,
       }}
     >
-      <View style={spread}>
-        <View style={{ flex: 1 }}>
+      <View style={width < 480 ? { gap: 8 } : { ...spread, gap: 12 }}>
+        <View style={width >= 480 ? { flex: 1 } : undefined}>
           <View style={{ ...row, flexWrap: "wrap", gap: 8 }}>
             <T b size={23}>
               เมนูอาหาร
@@ -175,52 +170,29 @@ export default function Menu({
               </View>
             )}
           </View>
-          {tall && !searchOpen && (
-            <T size={13} color={c.muted}>
-              แตะ + เพื่อเพิ่มเข้าบิล หรือกดยาวเพื่อปรับเส้น / ท็อปปิ้ง
-            </T>
-          )}
         </View>
-        {tall && !searchOpen ? (
-          <Btn
-            style={{
-              width: 44,
-              minHeight: touch.minSize,
-              paddingHorizontal: 0,
-              borderRadius: 22,
-            }}
-            label="ค้นหาเมนู"
-            on={() => showSearch(true)}
-          >
-            <Search size={20} color={c.ink} />
-          </Btn>
-        ) : (
-          <View
-            style={{
-              ...row,
-              backgroundColor: c.panel,
-              borderRadius: 12,
-              borderColor: c.line,
-              borderWidth: 1,
-              paddingHorizontal: 12,
-              width: "51%",
-            }}
-          >
-            <Search size={18} color={c.muted} />
-            <TextInput
-              autoFocus={tall}
-              onBlur={() => {
-                if (!query) showSearch(false);
-              }}
-              accessibilityLabel="ค้นหาเมนู"
-              style={{ flex: 1, fontFamily: regular, color: c.ink, height: 44 }}
-              value={query}
-              onChangeText={search}
-              placeholder="ค้นหาเมนูอาหาร"
-              placeholderTextColor={c.muted}
-            />
-          </View>
-        )}
+        <View
+          style={{
+            ...row,
+            backgroundColor: c.panel,
+            borderRadius: 12,
+            borderColor: c.line,
+            borderWidth: 1,
+            paddingHorizontal: 12,
+            width: width < 480 ? "100%" : "46%",
+            maxWidth: 420,
+          }}
+        >
+          <Search size={18} color={c.muted} />
+          <TextInput
+            accessibilityLabel="ค้นหาเมนู"
+            style={{ flex: 1, fontFamily: regular, color: c.ink, height: 44 }}
+            value={query}
+            onChangeText={search}
+            placeholder="ค้นหาเมนูอาหาร"
+            placeholderTextColor={c.muted}
+          />
+        </View>
       </View>
       <View style={{ ...row, flexWrap: "wrap", gap: 8 }}>
         {activeCategories.map((v, i) => (
@@ -230,7 +202,6 @@ export default function Menu({
             on={() => {
               select(i);
               search("");
-              expand(false);
             }}
             active={safeCategory === i}
           >
@@ -274,10 +245,10 @@ export default function Menu({
       )}
       <View
         onLayout={(e) => setGridWidth(e.nativeEvent.layout.width)}
-        style={{ flexDirection: "row", gap: 16, flexWrap: "wrap" }}
+        style={{ flexDirection: "row", gap: gridGap, flexWrap: "wrap" }}
       >
-        {(compact ? products.slice(0, 3) : products).map((p, i) => {
-          const wide = compact && i === 2;
+        {products.map((p, i) => {
+          const configurable = p.options.length > 0 || isMeal(p);
           const quantity = items.reduce(
             (sum, line) =>
               line.productId === p.productId ? sum + line.qty : sum,
@@ -292,7 +263,7 @@ export default function Menu({
               key={safeCategory + "-" + p.productId}
               order={i}
               style={{
-                width: wide ? "100%" : tileWidth,
+                width: tileWidth,
                 ...(quantity ? shadows.cardActive : shadows.card),
                 borderRadius: 14,
               }}
@@ -318,13 +289,12 @@ export default function Menu({
                   borderColor: quantity ? orange : c.line,
                   borderWidth: quantity ? 2 : 1,
                   flexGrow: 1,
-                  flexDirection: wide ? "row" : "column",
                 })}
               >
                 <View
                   style={{
-                    height: tall ? (wide ? 212 : 164) : 116,
-                    width: wide ? "40%" : "100%",
+                    height: Math.max(96, Math.min(172, Math.round(tileWidth * 0.56))),
+                    width: "100%",
                     backgroundColor: colors.thumbBg,
                     alignItems: "center",
                     justifyContent: "center",
@@ -386,7 +356,6 @@ export default function Menu({
                     minHeight: tall ? 125 : 82,
                     paddingVertical: tall ? 18 : 7,
                     paddingHorizontal: tall ? 20 : 14,
-                    paddingRight: wide ? 70 : 14,
                     justifyContent: "space-between",
                   }}
                 >
@@ -395,7 +364,7 @@ export default function Menu({
                       activeCategories[getCategoryIndex(p.productId)] ??
                       ""}
                   </T>
-                  <View style={{ paddingRight: wide ? 0 : 48 }}>
+                  <View style={{ paddingRight: 48 }}>
                     <T b size={tall ? 18 : 14}>
                       {p.name}
                     </T>
@@ -404,7 +373,7 @@ export default function Menu({
                     style={{
                       minHeight: 26,
                       justifyContent: "center",
-                      paddingRight: wide ? 0 : 52,
+                      paddingRight: 52,
                     }}
                   >
                     <T b size={tall ? 24 : 16}>
@@ -415,20 +384,23 @@ export default function Menu({
               </Feedback>
               <Feedback
                 accessibilityRole="button"
-                accessibilityLabel={marking ? markLabel : "เพิ่ม " + p.name}
+                accessibilityLabel={
+                  marking
+                    ? markLabel
+                    : (configurable ? "เลือกตัวเลือก " : "เพิ่ม ") + p.name
+                }
                 accessibilityState={{ disabled: sold && !marking }}
                 disabled={sold && !marking}
-                onPress={() =>
-                  marking ? toggleSold(p.productId) : change(-1, p)
-                }
-                onLongPress={() => {
-                  if (!marking) edit({ line: p, index: -1 });
+                onPress={() => {
+                  if (marking) toggleSold(p.productId);
+                  else if (configurable) edit({ line: p, index: -1 });
+                  else change(-1, p);
                 }}
                 style={({ pressed }) => ({
                   opacity: sold && !marking ? 0.43 : pressed ? 0.78 : 1,
                   position: "absolute",
                   right: 12,
-                  bottom: tall ? 18 : wide ? 34 : 10,
+                  bottom: tall ? 18 : 10,
                   backgroundColor: pressed
                     ? colors.primaryPressed
                     : quantity
@@ -465,21 +437,6 @@ export default function Menu({
         })}
         {!products.length && <T>ไม่พบเมนู</T>}
       </View>
-      {portrait &&
-        activeCategories[safeCategory] === "ก๋วยเตี๋ยว" &&
-        products.length > 3 &&
-        !query && (
-        <Btn plain on={() => expand(!all)}>
-          {all
-            ? "แสดง 3 เมนูยอดนิยม"
-            : "แสดง 3 เมนูยอดนิยม · ดูทั้งหมด " + products.length + " เมนู"}
-        </Btn>
-      )}
-      {!tall && (
-        <T size={13} color={c.muted}>
-          แตะ + เพื่อเพิ่มเข้าบิล หรือกดยาวเพื่อปรับเส้น / ท็อปปิ้ง
-        </T>
-      )}
     </View>
   );
   const billControls = (
@@ -690,11 +647,12 @@ export default function Menu({
         backgroundColor: c.panel,
         borderTopWidth: 1,
         borderColor: c.line,
-        paddingHorizontal: 19,
+        paddingHorizontal: padding,
         paddingVertical: portrait ? 13 : 16,
         minHeight: portrait ? 84 : undefined,
         gap: 10,
         flexDirection: portrait ? "row" : "column",
+        flexWrap: portrait ? "wrap" : "nowrap",
       }}
     >
       {!portrait && (
@@ -714,7 +672,7 @@ export default function Menu({
         </>
       )}
       {!!paid && (
-        <View style={spread}>
+        <View style={[spread, portrait && { width: "100%" }]}>
           <T color={colors.success}>
             จ่ายแล้ว {bill?.split?.done}/{bill?.split?.people} คน
           </T>
@@ -728,7 +686,14 @@ export default function Menu({
           รับเงินเกินบิล {money(paid - (amount - discount))} ต้องคืนลูกค้า
         </T>
       )}
-      <View style={{ ...spread, flexGrow: 1 }}>
+      <View
+        style={{
+          ...spread,
+          flexGrow: 1,
+          gap: 8,
+          width: width < 600 ? "100%" : undefined,
+        }}
+      >
         <T b>
           {paid
             ? "ยอดค้างชำระ"
@@ -744,6 +709,14 @@ export default function Menu({
           </T>
         </Reveal>
       </View>
+      {portrait && (
+        <Btn
+          style={{ minHeight: touch.minSize }}
+          on={() => scroll.current?.scrollTo({ y: cartOffset.current })}
+        >
+          ดูบิล
+        </Btn>
+      )}
       {due > 1 && (
         <Btn style={{ minHeight: touch.minSize }} on={askSplit}>
           {paid ? "เก็บคนถัดไป" : "แยกบิล / หารเท่า"}
@@ -763,9 +736,15 @@ export default function Menu({
     <View style={{ flex: 1, flexDirection: portrait ? "column" : "row" }}>
       {portrait ? (
         <>
-          <ScrollView keyboardShouldPersistTaps="handled">
+          <ScrollView ref={scroll} keyboardShouldPersistTaps="handled">
             {menu}
-            {cart}
+            <View
+              onLayout={(event) => {
+                cartOffset.current = event.nativeEvent.layout.y;
+              }}
+            >
+              {cart}
+            </View>
           </ScrollView>
           {footer}
         </>
@@ -776,7 +755,7 @@ export default function Menu({
           </ScrollView>
           <View
             style={{
-              width: Math.min(432, Math.max(380, width * 0.336)),
+              width: cartWidth,
               backgroundColor: c.panel,
               borderLeftWidth: 1,
               borderColor: c.line,
@@ -805,6 +784,7 @@ export default function Menu({
             {editing ? (
               <Customize
                 item={editing.line}
+                editing={editing.index >= 0}
                 maxQty={
                   soldOut.includes(editing.line.productId)
                     ? editing.line.qty
@@ -812,6 +792,10 @@ export default function Menu({
                 }
                 close={close}
                 save={(v) => {
+                  if (editing.index < 0 && soldOut.includes(v.productId)) {
+                    close();
+                    return;
+                  }
                   change(editing.index, v);
                   close();
                 }}

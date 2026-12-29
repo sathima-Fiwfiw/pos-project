@@ -33,8 +33,14 @@ export default function Checkout({
   const [cash, setCash] = useState("");
   const [method, setMethod] = useState("เงินสด");
   const c = useTheme();
-  const { width } = useWindowDimensions();
-  const vertical = width < 1024;
+  const { width, height } = useWindowDimensions();
+  const vertical = width < 1024 || width < height;
+  const compactHeader = width < 480;
+  const backLabel = !receipt
+    ? "กลับหน้าเมนู"
+    : remaining
+      ? "กลับไปบิลที่ค้าง " + money(remaining)
+      : "เปิดบิลใหม่";
   const location =
     order.table === "กลับบ้าน"
       ? "กลับบ้าน"
@@ -62,18 +68,13 @@ export default function Checkout({
       <TopBar>
         <Btn
           plain
-          style={{ paddingHorizontal: spacing.sm }}
+          label={backLabel}
+          style={{ minWidth: 44, paddingHorizontal: spacing.sm }}
           disabled={busy}
           on={back}
         >
           <ArrowLeft color={colors.surface} />
-          <T b color={colors.surface}>
-            {!receipt
-              ? "กลับหน้าเมนู"
-              : remaining
-                ? "กลับไปบิลที่ค้าง " + money(remaining)
-                : "เปิดบิลใหม่"}
-          </T>
+          {!compactHeader && <T b color={colors.surface}>{backLabel}</T>}
         </Btn>
         <View
           style={{
@@ -85,7 +86,7 @@ export default function Checkout({
         <View style={{ ...row, flex: 1 }}>
           {/* A long title wraps inside the bar instead of being cut off. */}
           <View style={{ flexShrink: 1 }}>
-            <T b size={20} color={colors.surface}>
+            <T b size={compactHeader ? 16 : 20} color={colors.surface}>
               {receipt ? "ใบเสร็จดิจิทัล" : "ชำระเงิน"} — {location}
               {order.share ? " · " + order.share : ""}
             </T>
