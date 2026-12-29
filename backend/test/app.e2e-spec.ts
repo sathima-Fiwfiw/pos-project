@@ -333,8 +333,8 @@ describe('POS API (e2e)', () => {
       .send({ book: 'bad', sales: [] })
       .expect(400);
 
-    // Unknown register id (0 rows updated) -> 404
-    prisma.posRegister.updateMany.mockResolvedValueOnce({ count: 0 });
+    // Unknown register id (findUnique returns null) -> 404
+    prisma.posRegister.findUnique.mockResolvedValueOnce(null);
     await http()
       .put('/pos-registers')
       .set('Authorization', `Bearer ${regId}`)
@@ -342,7 +342,11 @@ describe('POS API (e2e)', () => {
       .expect(404);
 
     // Valid snapshot -> 204
-    prisma.posRegister.updateMany.mockResolvedValueOnce({ count: 1 });
+    prisma.posRegister.findUnique.mockResolvedValueOnce({
+      id: regId,
+      book: { table: '', bills: {} },
+      sales: [],
+    });
     await http()
       .put('/pos-registers')
       .set('Authorization', `Bearer ${regId}`)
@@ -570,5 +574,186 @@ describe('POS API (e2e)', () => {
       byMethod: { เงินสด: { count: 1, total: 120 } },
     });
     expect(body.sales.map((s: { id: string }) => s.id)).toEqual(['s2', 's1']);
+  });
+
+  it('PUT /pos-registers deducts ingredient stock once per sale, avoids equal-split double deduction, and restocks on void', async () => {
+    const regId = '11111111-2222-3333-4444-555555555555';
+    const recipeProducts = [
+      {
+        id: 'prod-tea',
+        name: 'ชาไทยเย็น',
+        recipeItems: [
+          {
+            ingredientId: 'ing-tea',
+            quantity: 15,
+            ingredient: { id: 'ing-tea', stockQty: 1000 },
+          },
+          {
+            ingredientId: 'ing-milk',
+            quantity: 30,
+            ingredient: { id: 'ing-milk', stockQty: 50 },
+          },
+        ],
+      },
+    ];
+
+    const sale1 = {
+      id: '#1001',
+      time: 1000,
+      table: '1',
+      items: [{ remoteId: 'prod-tea', name: 'ชาไทยเย็น', qty: 2, price: 55 }],
+      total: 110,
+      discount: 0,
+      method: 'เงินสด',
+    };
+
+    // 1) New sale deducts 2 * 15 = 30g tea (1000->970) and 2 * 30 = 60ml milk clamped to 0 (50->0)
+    prisma.posRegister.findUnique.mockResolvedValueOnce({ id: regId, sales: [] });
+    prisma.product.findMany.mockResolvedValueOnce(recipeProducts);
+
+    await http()
+      .put('/pos-registers')
+      .set('Authorization', `Bearer ${regId}`)
+      .send({ book: { table: '', bills: {} }, sales: [sale1] })
+      .expect(204);
+
+    expect(prisma.ingredient.update).toHaveBeenCalledWith({
+      where: { id: 'ing-tea' },
+      data: { stockQty: 970 },
+    });
+    expect(prisma.ingredient.update).toHaveBeenCalledWith({
+      where: { id: 'ing-milk' },
+      data: { stockQty: 0 },
+    });
+
+    // 2) Re-syncing the same sale must NOT deduct again
+    prisma.ingredient.update.mockClear();
+    prisma.posRegister.findUnique.mockResolvedValueOnce({ id: regId, sales: [sale1] });
+    await http()
+      .put('/pos-registers')
+      .set('Authorization', `Bearer ${regId}`)
+      .send({ book: { table: '', bills: {} }, sales: [sale1] })
+      .expect(204);
+    expect(prisma.ingredient.update).not.toHaveBeenCalled();
+
+    // 3) Equal-split 2nd share ("หารเท่า คนที่ 2/2") must NOT double-deduct
+    const share1 = {
+      id: '#2001',
+      time: 2000,
+      table: '2',
+      items: [{ remoteId: 'prod-tea', name: 'ชาไทยเย็น', qty: 1, price: 55 }],
+      total: 28,
+      discount: 0,
+      method: 'เงินสด',
+      share: 'หารเท่า คนที่ 1/2',
+    };
+    const share2 = {
+      ...share1,
+      id: '#2002',
+      total: 27,
+      paidBefore: 28,
+      share: 'หารเท่า คนที่ 2/2',
+    };
+    prisma.posRegister.findUnique.mockResolvedValueOnce({ id: regId, sales: [sale1] });
+    prisma.product.findMany.mockResolvedValueOnce(recipeProducts);
+    await http()
+      .put('/pos-registers')
+      .set('Authorization', `Bearer ${regId}`)
+      .send({ book: { table: '', bills: {} }, sales: [sale1, share1, share2] })
+      .expect(204);
+    expect(prisma.ingredient.update).toHaveBeenCalledWith({
+      where: { id: 'ing-tea' },
+      data: { stockQty: 985 },
+    });
+
+    // 4) Voiding sale1 restocks +30g tea (970 -> 1000)
+    prisma.ingredient.update.mockClear();
+    prisma.posRegister.findUnique.mockResolvedValueOnce({ id: regId, sales: [sale1] });
+    prisma.product.findMany.mockResolvedValueOnce([
+      {
+        id: 'prod-tea',
+        name: 'ชาไทยเย็น',
+        recipeItems: [
+          {
+            ingredientId: 'ing-tea',
+            quantity: 15,
+            ingredient: { id: 'ing-tea', stockQty: 970 },
+          },
+        ],
+      },
+    ]);
+    await http()
+      .put('/pos-registers')
+      .set('Authorization', `Bearer ${regId}`)
+      .send({
+        book: { table: '', bills: {} },
+        sales: [{ ...sale1, voided: { time: 3000, reason: 'สั่งผิด', by: 'แคชเชียร์' } }],
+      })
+      .expect(204);
+    expect(prisma.ingredient.update).toHaveBeenCalledWith({
+      where: { id: 'ing-tea' },
+      data: { stockQty: 1000 },
+    });
+  });
+
+  it('PUT /pos-registers deducts by product name fallback, handles itemised splits, and ignores menus without recipes', async () => {
+    const regId = '11111111-2222-3333-4444-555555555555';
+    prisma.posRegister.findUnique.mockResolvedValueOnce({ id: regId, sales: [] });
+    prisma.product.findMany.mockResolvedValueOnce([
+      {
+        id: 'prod-noodle',
+        name: 'ก๋วยเตี๋ยวหมูน้ำใส',
+        recipeItems: [
+          {
+            ingredientId: 'ing-pork',
+            quantity: 50,
+            ingredient: { id: 'ing-pork', stockQty: 500 },
+          },
+        ],
+      },
+      {
+        id: 'prod-water',
+        name: 'น้ำเปล่า',
+        recipeItems: [],
+      },
+    ]);
+
+    await http()
+      .put('/pos-registers')
+      .set('Authorization', `Bearer ${regId}`)
+      .send({
+        book: { table: '', bills: {} },
+        sales: [
+          {
+            id: '#split-a',
+            time: 1000,
+            table: '1',
+            items: [
+              { name: 'ก๋วยเตี๋ยวหมูน้ำใส', qty: 1, price: 60 },
+              { name: 'น้ำเปล่า', qty: 2, price: 15 },
+            ],
+            total: 90,
+            discount: 0,
+            method: 'เงินสด',
+          },
+          {
+            id: '#split-b',
+            time: 1500,
+            table: '1',
+            items: [{ name: 'ก๋วยเตี๋ยวหมูน้ำใส', qty: 2, price: 60 }],
+            total: 120,
+            discount: 0,
+            method: 'โอน',
+          },
+        ],
+      })
+      .expect(204);
+
+    // Total deducted across both itemised split bills: (1 + 2) * 50g = 150g (500 -> 350)
+    expect(prisma.ingredient.update).toHaveBeenCalledTimes(1);
+    expect(prisma.ingredient.update).toHaveBeenCalledWith({
+      where: { id: 'ing-pork' },
+      data: { stockQty: 350 },
+    });
   });
 });

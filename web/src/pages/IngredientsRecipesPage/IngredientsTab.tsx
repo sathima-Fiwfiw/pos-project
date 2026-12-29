@@ -19,6 +19,7 @@ interface IngredientsTabProps {
   onSaveIngredient: (ingredient: Ingredient, isNew: boolean) => Promise<void>;
   onDeleteIngredient: (ingredient: Ingredient) => Promise<void>;
   onImportIngredients: (items: ImportedIngredientRow[]) => Promise<void>;
+  onRefresh: () => void;
 }
 
 const UNIT_OPTIONS = ['g', 'ml', 'ชุด', 'ฟอง', 'ชิ้น', 'kg', 'L'];
@@ -47,6 +48,7 @@ export function IngredientsTab({
   onSaveIngredient,
   onDeleteIngredient,
   onImportIngredients,
+  onRefresh,
 }: IngredientsTabProps) {
   const [searchQuery, setSearchQuery] = useState('');
   const [importOpen, setImportOpen] = useState(false);
@@ -184,6 +186,13 @@ export function IngredientsTab({
           <button
             type="button"
             className="btn btn--secondary"
+            onClick={onRefresh}
+          >
+            <span>รีเฟรชสต็อก</span>
+          </button>
+          <button
+            type="button"
+            className="btn btn--secondary"
             onClick={() => setImportOpen(true)}
           >
             <UploadIcon size={16} />
@@ -233,9 +242,18 @@ export function IngredientsTab({
                       </span>
                     </td>
                     <td className="num-col">
-                      <span className="product-count">
-                        {ing.stockQty.toLocaleString()} {ing.unit}
-                      </span>
+                      {ing.stockQty <= 0 ? (
+                        <span className="stock-badge stock-badge--empty">
+                          หมด (0 {ing.unit})
+                        </span>
+                      ) : (
+                        <span className="product-count">
+                          {ing.stockQty.toLocaleString(undefined, {
+                            maximumFractionDigits: 2,
+                          })}{' '}
+                          {ing.unit}
+                        </span>
+                      )}
                     </td>
                     <td className="num-col">
                       <span className="pill pill--tablet-show">

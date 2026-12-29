@@ -212,6 +212,7 @@ export function IngredientsRecipesPage({
           onSaveIngredient={handleSaveIngredient}
           onDeleteIngredient={handleDeleteIngredient}
           onImportIngredients={handleImportIngredients}
+          onRefresh={() => void fetchAll()}
         />
       )}
 

@@ -16,6 +16,47 @@ function record(value: unknown): value is Record<string, unknown> {
   return typeof value === 'object' && value !== null && !Array.isArray(value);
 }
 
+/**
+ * Only non-voided sales deduct stock. For equal-split bills (`share`),
+ * all share records carry the full bill items, so only the first share deducts.
+ */
+function isDeductibleSale(sale: Record<string, unknown>): boolean {
+  if (record(sale.voided)) return false;
+  if (typeof sale.share === 'string' && sale.share.trim() !== '') {
+    if (Number(sale.paidBefore) > 0) return false;
+    if (sale.share.includes('คนที่ ') && !sale.share.includes('คนที่ 1/')) {
+      return false;
+    }
+  }
+  return true;
+}
+
+interface StockChangeItem {
+  remoteId?: string;
+  name: string;
+  qty: number;
+  sign: -1 | 1;
+}
+
+function collectSaleItems(
+  sale: Record<string, unknown>,
+  sign: -1 | 1,
+  out: StockChangeItem[],
+) {
+  if (!Array.isArray(sale.items)) return;
+  for (const rawItem of sale.items as unknown[]) {
+    if (!record(rawItem)) continue;
+    const qty = Number(rawItem.qty);
+    const name = typeof rawItem.name === 'string' ? rawItem.name.trim() : '';
+    const remoteId =
+      typeof rawItem.remoteId === 'string' && rawItem.remoteId.trim()
+        ? rawItem.remoteId.trim()
+        : undefined;
+    if ((!remoteId && !name) || !Number.isFinite(qty) || qty <= 0) continue;
+    out.push({ remoteId, name, qty, sign });
+  }
+}
+
 interface RegisterSaleItem {
   name: string;
   price: number;
@@ -165,13 +206,98 @@ export class PosRegisterController {
     ) {
       throw new BadRequestException('Invalid POS register snapshot');
     }
-    const saved = await this.prisma.posRegister.updateMany({
+    const existing = await this.prisma.posRegister.findUnique({
       where: { id },
-      data: {
-        book: body.book as Prisma.InputJsonObject,
-        sales: body.sales as Prisma.InputJsonArray,
-      },
     });
-    if (!saved.count) throw new NotFoundException('POS register not found');
+    if (!existing) throw new NotFoundException('POS register not found');
+
+    const prevActiveById = new Map<string, Record<string, unknown>>();
+    if (Array.isArray(existing.sales)) {
+      for (const raw of existing.sales as unknown[]) {
+        if (record(raw) && typeof raw.id === 'string' && isDeductibleSale(raw)) {
+          prevActiveById.set(raw.id, raw);
+        }
+      }
+    }
+
+    const nextActiveById = new Map<string, Record<string, unknown>>();
+    for (const raw of body.sales as unknown[]) {
+      if (record(raw) && typeof raw.id === 'string' && isDeductibleSale(raw)) {
+        nextActiveById.set(raw.id, raw);
+      }
+    }
+
+    const stockChanges: StockChangeItem[] = [];
+    for (const [saleId, sale] of nextActiveById) {
+      if (!prevActiveById.has(saleId)) {
+        collectSaleItems(sale, -1, stockChanges);
+      }
+    }
+    for (const [saleId, sale] of prevActiveById) {
+      if (!nextActiveById.has(saleId)) {
+        collectSaleItems(sale, 1, stockChanges);
+      }
+    }
+
+    const deltaByIngredient = new Map<string, number>();
+    const currentStockByIngredient = new Map<string, number>();
+
+    if (stockChanges.length > 0) {
+      const products = await this.prisma.product.findMany({
+        include: {
+          recipeItems: {
+            include: { ingredient: true },
+          },
+        },
+      });
+      const productById = new Map(products.map((p) => [p.id, p]));
+      const productByName = new Map(
+        products.map((p) => [p.name.trim().toLowerCase(), p]),
+      );
+
+      for (const change of stockChanges) {
+        const product =
+          (change.remoteId ? productById.get(change.remoteId) : undefined) ??
+          (change.name ? productByName.get(change.name.toLowerCase()) : undefined);
+        if (!product || !Array.isArray(product.recipeItems)) continue;
+
+        for (const ri of product.recipeItems) {
+          if (!ri.ingredient || ri.quantity <= 0) continue;
+          const prevDelta = deltaByIngredient.get(ri.ingredientId) ?? 0;
+          deltaByIngredient.set(
+            ri.ingredientId,
+            prevDelta + change.sign * ri.quantity * change.qty,
+          );
+          if (!currentStockByIngredient.has(ri.ingredientId)) {
+            currentStockByIngredient.set(ri.ingredientId, ri.ingredient.stockQty);
+          }
+        }
+      }
+    }
+
+    const stockOps = Array.from(deltaByIngredient.entries())
+      .filter(([, delta]) => Math.abs(delta) > 1e-9)
+      .map(([ingredientId, delta]) => {
+        const currentStock = currentStockByIngredient.get(ingredientId) ?? 0;
+        const nextStock = Math.max(
+          0,
+          Math.round((currentStock + delta) * 10000) / 10000,
+        );
+        return this.prisma.ingredient.update({
+          where: { id: ingredientId },
+          data: { stockQty: nextStock },
+        });
+      });
+
+    await this.prisma.$transaction([
+      this.prisma.posRegister.update({
+        where: { id },
+        data: {
+          book: body.book as Prisma.InputJsonObject,
+          sales: body.sales as Prisma.InputJsonArray,
+        },
+      }),
+      ...stockOps,
+    ]);
   }
 }
