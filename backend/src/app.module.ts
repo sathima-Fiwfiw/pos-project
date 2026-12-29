@@ -14,6 +14,8 @@ import { ProductsController } from './products/products.controller.js';
 import { ProductsService } from './products/products.service.js';
 import { RecipesController } from './recipes/recipes.controller.js';
 import { RecipesService } from './recipes/recipes.service.js';
+import { StoresController } from './stores/stores.controller.js';
+import { StoresService } from './stores/stores.service.js';
 import { UploadsController } from './uploads/uploads.controller.js';
 import { UploadsService } from './uploads/uploads.service.js';
 
@@ -35,6 +37,7 @@ export const { ObserveModule, ObserveInstrument } = createObserveModule();
     ProductsController,
     IngredientsController,
     RecipesController,
+    StoresController,
     AccountController,
     UploadsController,
   ],
@@ -44,6 +47,7 @@ export const { ObserveModule, ObserveInstrument } = createObserveModule();
     ProductsService,
     IngredientsService,
     RecipesService,
+    StoresService,
     AccountService,
     UploadsService,
   ],

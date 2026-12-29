@@ -162,8 +162,18 @@ export class CategoriesService {
   }
 
   async remove(id: string) {
-    const existing = await this.prisma.category.findUnique({ where: { id } });
+    const existing = await this.prisma.category.findUnique({
+      where: { id },
+      include: { _count: { select: { products: true } } },
+    });
     if (!existing) throw new NotFoundException('ไม่พบหมวดหมู่สินค้า');
+
+    const linkedProducts = existing._count?.products ?? 0;
+    if (linkedProducts > 0) {
+      throw new ConflictException(
+        `ไม่สามารถลบหมวดหมู่ "${existing.name}" ได้ เนื่องจากยังมีสินค้าอยู่ ${linkedProducts} รายการ กรุณาย้ายหรือลบสินค้าออกก่อน`,
+      );
+    }
 
     await this.prisma.category.delete({ where: { id } });
 

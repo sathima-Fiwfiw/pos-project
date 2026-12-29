@@ -485,6 +485,25 @@ async function main() {
     branches[b.code] = saved;
   }
 
+  // 5.5 Default 12 tables for main branch (matches Tablet POS initial layout)
+  if (branches['HQ-BKK']) {
+    const existingTables = await prisma.diningTable.count({
+      where: { branchId: branches['HQ-BKK'].id },
+    });
+    if (existingTables === 0) {
+      await prisma.diningTable.createMany({
+        data: Array.from({ length: 12 }, (_, idx) => ({
+          branchId: branches['HQ-BKK'].id,
+          name: String(idx + 1),
+          zone: 'โซนหลัก',
+          seats: 4,
+          displayOrder: idx + 1,
+          isActive: true,
+        })),
+      });
+    }
+  }
+
   // 6. Roles
   const roleData = [
     { code: 'OWNER', name: 'Owner', label: 'Owner — เจ้าของร้าน', badgeBg: '#FFF4ED', badgeColor: '#C2410C' },

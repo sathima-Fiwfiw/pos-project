@@ -2,10 +2,12 @@ import type { ReactNode } from 'react';
 import {
   BookIcon,
   CloseIcon,
+  DollarIcon,
   FolderIcon,
   HexagonIcon,
   PosGridIcon,
   ShieldIcon,
+  StoreIcon,
   TagIcon,
   UsersIcon,
 } from '../Icons';
@@ -20,6 +22,8 @@ interface NavItemConfig {
 }
 
 const STORE_CONFIG_ITEMS: NavItemConfig[] = [
+  { id: 'sales', label: 'ยอดขายและบิล', icon: <DollarIcon size={18} /> },
+  { id: 'stores', label: 'ร้านค้าและโต๊ะ', icon: <StoreIcon size={18} /> },
   { id: 'categories', label: 'หมวดหมู่สินค้า', icon: <FolderIcon size={18} /> },
   { id: 'products', label: 'รายการสินค้าและราคา', icon: <TagIcon size={18} /> },
   { id: 'ingredients', label: 'วัตถุดิบ', icon: <HexagonIcon size={18} /> },

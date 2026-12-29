@@ -35,9 +35,11 @@ import { syncRegister } from "../register-sync";
 import {
   API_BASE,
   fetchLiveCatalog,
+  fetchLiveStores,
   getFallbackCatalog,
   setProductAvailability,
   type LiveCatalog,
+  type LiveStore,
 } from "../api";
 
 function catalogSoldOut(
@@ -168,13 +170,20 @@ function Register({ session }: { session: BranchSession | null }) {
     const timer = setTimeout(() => setPaidNotice(null), 8000);
     return () => clearTimeout(timer);
   }, [paidNotice]);
-  const { page } = useLocalSearchParams<{ page?: string }>();
+  const { page, store: storeParam } = useLocalSearchParams<{
+    page?: string;
+    store?: string;
+  }>();
   const [ordering, setOrdering] = useState(false);
-  const go = (page: string, forOrder = false) => {
+  const go = (nextPage: string, forOrder = false) => {
     setOrdering(forOrder);
-    router.setParams({ page });
+    router.setParams(
+      storeParam ? { page: nextPage, store: storeParam } : { page: nextPage },
+    );
   };
   const menu = () => go("menu");
+  const storesKey = key + ".stores." + API_BASE;
+  const [liveStores, setLiveStores] = useState<LiveStore[]>([]);
   const tabs = [
     { id: "menu", label: "เมนู", Icon: Utensils },
     { id: "tables", label: "โต๊ะ", Icon: Armchair },
@@ -208,11 +217,18 @@ function Register({ session }: { session: BranchSession | null }) {
           // Keep the local choice until the server acknowledges it.
         }
       }
-      const next = await fetchLiveCatalog();
+      const [next, storesData] = await Promise.all([
+        fetchLiveCatalog(),
+        fetchLiveStores().catch(() => null),
+      ]);
       setLiveCatalog(next);
       setSoldOut(catalogSoldOut(next, pendingAvailability.current));
       setCatalogStatus("live");
       await AsyncStorage.setItem(catalogKey, JSON.stringify(next));
+      if (storesData && storesData.length > 0) {
+        setLiveStores(storesData);
+        await AsyncStorage.setItem(storesKey, JSON.stringify(storesData));
+      }
     } catch {
       setCatalogStatus("offline");
     } finally {
@@ -221,7 +237,7 @@ function Register({ session }: { session: BranchSession | null }) {
       );
       loadingCatalog.current = false;
     }
-  }, [catalogKey, pendingKey, setSoldOut]);
+  }, [catalogKey, pendingKey, setSoldOut, storesKey]);
   async function reload() {
     if (refreshing) return;
     refresh(true);
@@ -239,16 +255,25 @@ function Register({ session }: { session: BranchSession | null }) {
   const restoreRegister = useCallback(async () => {
     const [stored, entries] = await Promise.all([
       readStore(key),
-      AsyncStorage.multiGet([catalogKey, pendingKey]),
+      AsyncStorage.multiGet([catalogKey, pendingKey, storesKey]),
     ]);
     const cached = entries[0][1];
     const pending = entries[1][1];
+    const cachedStores = entries[2][1];
     pendingAvailability.current = pending ? JSON.parse(pending) : {};
     setAvailabilityPending(Object.keys(pendingAvailability.current).length > 0);
     if (cached) {
       const catalog: LiveCatalog = JSON.parse(cached);
       setLiveCatalog(catalog);
       stored.soldOut = catalogSoldOut(catalog, pendingAvailability.current);
+    }
+    if (cachedStores) {
+      try {
+        const parsed: LiveStore[] = JSON.parse(cachedStores);
+        if (Array.isArray(parsed)) setLiveStores(parsed);
+      } catch {
+        // Ignore corrupt cached stores
+      }
     }
     setSoldOut(stored.soldOut);
     setOrders(stored.orders);
@@ -263,6 +288,7 @@ function Register({ session }: { session: BranchSession | null }) {
     setOrders,
     setReady,
     setSoldOut,
+    storesKey,
   ]);
   useEffect(() => {
     const timer = setInterval(() => tick(new Date()), 10000);
@@ -419,6 +445,20 @@ function Register({ session }: { session: BranchSession | null }) {
       setBusy(false);
     }
   }
+  const activeStore =
+    (storeParam
+      ? liveStores.find(
+          (s) =>
+            s.id === storeParam ||
+            s.code.toLowerCase() === storeParam.toLowerCase(),
+        )
+      : undefined) ??
+    liveStores.find((s) => s.status === "active") ??
+    liveStores[0];
+  const liveTableNames = activeStore
+    ? activeStore.tables.filter((t) => t.isActive).map((t) => t.name)
+    : undefined;
+
   const checkout = sale && page === "pay";
   return (
     <Theme.Provider value={c}>
@@ -442,6 +482,7 @@ function Register({ session }: { session: BranchSession | null }) {
             dark={dark}
             onTheme={() => toggle(!dark)}
             initials={session ? session.user.name.slice(0, 2) : "สม"}
+            storeName={activeStore?.name}
           />
         )}
         <View style={{ flex: 1, minWidth: 0, minHeight: 0 }}>
@@ -486,6 +527,8 @@ function Register({ session }: { session: BranchSession | null }) {
             ) : page === "tables" ? (
               <Overview
                 book={book}
+                tableNames={liveTableNames}
+                storeName={activeStore?.name}
                 onTable={(t) => {
                   setBook((b) => switchTable(b, t));
                   // Resume a pending review only when ordering led to the table picker.

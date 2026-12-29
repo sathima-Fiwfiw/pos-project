@@ -195,6 +195,42 @@ export async function fetchLiveCatalog(): Promise<LiveCatalog> {
   };
 }
 
+export type LiveTable = {
+  id: string;
+  name: string;
+  zone: string;
+  seats: number;
+  displayOrder: number;
+  isActive: boolean;
+  branchId: string;
+};
+
+export type LiveStore = {
+  id: string;
+  code: string;
+  name: string;
+  status: "active" | "setup";
+  phone: string;
+  address: string;
+  vatRate: number;
+  serviceChargeRate: number;
+  promptPayId: string;
+  receiptHeader: string;
+  receiptFooter: string;
+  tables: LiveTable[];
+};
+
+export async function fetchLiveStores(): Promise<LiveStore[]> {
+  const res = await fetch(`${API_BASE}/stores`, {
+    headers: { Accept: "application/json", "Cache-Control": "no-cache" },
+  });
+  if (!res.ok) {
+    throw new Error(`Failed to fetch stores (${res.status})`);
+  }
+  const data = await res.json();
+  return Array.isArray(data) ? (data as LiveStore[]) : [];
+}
+
 export async function setProductAvailability(
   remoteId: string,
   isAvailable: boolean,

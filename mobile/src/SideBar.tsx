@@ -24,6 +24,7 @@ type Props = {
   initials: string;
   status: "loading" | "live" | "offline";
   pending: boolean;
+  storeName?: string;
 };
 
 const icon = { width: touch.minSize, paddingHorizontal: 0 };
@@ -166,6 +167,17 @@ export default function SideBar(p: Props) {
           >
             {!short && brand}
             {connection}
+            {!!p.storeName && !short && (
+              <View style={{ paddingHorizontal: spacing.xs }}>
+                <T
+                  center
+                  size={typeSize.caption}
+                  color={colors.textOnDarkMuted}
+                >
+                  {p.storeName}
+                </T>
+              </View>
+            )}
             <View
               style={{
                 width: rail - spacing.xxl,

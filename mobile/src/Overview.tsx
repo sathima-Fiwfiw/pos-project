@@ -24,18 +24,22 @@ import { Btn, T, orange, row, spread, useTheme, useWorkspace } from "./ui";
 
 type Props = {
   book: Book;
+  tableNames?: string[];
+  storeName?: string;
   onTable: (table: string) => void;
   onMerge: (tables: string[]) => void;
   onUnmerge: (key: string) => void;
   onMove: (from: string, to: string) => void;
 };
 
-const numbers = Array.from({ length: 12 }, (_, i) => String(i + 1));
+const DEFAULT_TABLES = Array.from({ length: 12 }, (_, i) => String(i + 1));
 type Mode =
   { kind: "join"; selected: string[] } | { kind: "move"; from?: string };
 
 export default function Tables({
   book,
+  tableNames,
+  storeName,
   onTable,
   onMerge,
   onUnmerge,
@@ -49,6 +53,16 @@ export default function Tables({
   const [mode, setMode] = useState<Mode | null>(null);
   const joining = mode?.kind === "join" ? mode.selected : null;
   const moving = mode?.kind === "move" ? mode : null;
+  // Tables come from the web settings. A table with an open bill stays listed
+  // even after the web removes it, so the bill is never stranded.
+  const numbers = [
+    ...new Set([
+      ...(tableNames ?? DEFAULT_TABLES),
+      ...Object.keys(book.bills)
+        .filter((k) => k && k !== "กลับบ้าน")
+        .flatMap((k) => k.split("+")),
+    ]),
+  ];
   const occupied = numbers.filter(
     (n) => !!book.bills[keyFor(book.bills, n)],
   ).length;
@@ -101,6 +115,11 @@ export default function Tables({
       >
         <View style={[spread, { flexWrap: "wrap", gap: spacing.md }]}>
           <View style={{ gap: spacing.xs, flexShrink: 1 }}>
+            {!!storeName && (
+              <T b size={typeSize.label} color={c.accent}>
+                {storeName}
+              </T>
+            )}
             <T b size={typeSize.screen}>
               {joining ? "รวมโต๊ะ" : moving ? "ย้ายโต๊ะ" : "เลือกโต๊ะ"}
             </T>

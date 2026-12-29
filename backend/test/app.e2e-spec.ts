@@ -24,6 +24,7 @@ const fakePrisma = () => ({
   recipeItem: fakeModel(),
   posRegister: fakeModel(),
   branch: fakeModel(),
+  diningTable: fakeModel(),
   user: fakeModel(),
   $transaction: vi.fn((ops: Promise<unknown>[]) => Promise.all(ops)),
 });
@@ -333,8 +334,8 @@ describe('POS API (e2e)', () => {
       .send({ book: 'bad', sales: [] })
       .expect(400);
 
-    // Unknown register id (0 rows updated) -> 404
-    prisma.posRegister.updateMany.mockResolvedValueOnce({ count: 0 });
+    // Unknown register id (findUnique returns null) -> 404
+    prisma.posRegister.findUnique.mockResolvedValueOnce(null);
     await http()
       .put('/pos-registers')
       .set('Authorization', `Bearer ${regId}`)
@@ -342,7 +343,11 @@ describe('POS API (e2e)', () => {
       .expect(404);
 
     // Valid snapshot -> 204
-    prisma.posRegister.updateMany.mockResolvedValueOnce({ count: 1 });
+    prisma.posRegister.findUnique.mockResolvedValueOnce({
+      id: regId,
+      book: { table: '', bills: {} },
+      sales: [],
+    });
     await http()
       .put('/pos-registers')
       .set('Authorization', `Bearer ${regId}`)
@@ -509,5 +514,324 @@ describe('POS API (e2e)', () => {
     });
     await http().patch('/ingredients/i1').send({ stockQty: -1 }).expect(400);
     expect(prisma.ingredient.update).not.toHaveBeenCalled();
+  });
+
+  it('DELETE /categories/:id blocks deletion when category still has products (409)', async () => {
+    prisma.category.findUnique.mockResolvedValueOnce({
+      id: 'c1',
+      name: 'ก๋วยเตี๋ยว',
+      _count: { products: 5 },
+    });
+
+    const res = await http().delete('/categories/c1').expect(409);
+    expect(res.body.message).toContain('ก๋วยเตี๋ยว');
+    expect(res.body.message).toContain('5');
+    expect(prisma.category.delete).not.toHaveBeenCalled();
+  });
+
+  it('GET /pos-registers/sales aggregates revenue, voids, open bills, and payment methods', async () => {
+    prisma.posRegister.findMany.mockResolvedValueOnce([
+      {
+        id: 'reg-1',
+        updatedAt: new Date('2026-12-29T10:00:00Z'),
+        book: {
+          table: '1',
+          bills: {
+            '1': { items: [{ name: 'ก๋วยเตี๋ยว', qty: 1, price: 60 }], discount: 0 },
+          },
+        },
+        sales: [
+          {
+            id: 's1',
+            time: 1000,
+            table: '2',
+            items: [{ name: 'ข้าวผัดหมู', qty: 2, price: 60 }],
+            total: 120,
+            discount: 0,
+            method: 'เงินสด',
+          },
+          {
+            id: 's2',
+            time: 2000,
+            table: '3',
+            items: [{ name: 'ชาไทย', qty: 1, price: 50 }],
+            total: 50,
+            discount: 0,
+            method: 'โอน',
+            voided: { time: 2500, reason: 'สั่งผิด', by: 'แคชเชียร์' },
+          },
+        ],
+      },
+    ]);
+
+    const { body } = await http().get('/pos-registers/sales').expect(200);
+    expect(body.summary).toMatchObject({
+      totalRevenue: 120,
+      billCount: 1,
+      voidCount: 1,
+      voidTotal: 50,
+      averageBill: 120,
+      openBillsCount: 1,
+      byMethod: { เงินสด: { count: 1, total: 120 } },
+    });
+    expect(body.sales.map((s: { id: string }) => s.id)).toEqual(['s2', 's1']);
+  });
+
+  it('PUT /pos-registers deducts ingredient stock once per sale, avoids equal-split double deduction, and restocks on void', async () => {
+    const regId = '11111111-2222-3333-4444-555555555555';
+    const recipeProducts = [
+      {
+        id: 'prod-tea',
+        name: 'ชาไทยเย็น',
+        recipeItems: [
+          {
+            ingredientId: 'ing-tea',
+            quantity: 15,
+            ingredient: { id: 'ing-tea', stockQty: 1000 },
+          },
+          {
+            ingredientId: 'ing-milk',
+            quantity: 30,
+            ingredient: { id: 'ing-milk', stockQty: 50 },
+          },
+        ],
+      },
+    ];
+
+    const sale1 = {
+      id: '#1001',
+      time: 1000,
+      table: '1',
+      items: [{ remoteId: 'prod-tea', name: 'ชาไทยเย็น', qty: 2, price: 55 }],
+      total: 110,
+      discount: 0,
+      method: 'เงินสด',
+    };
+
+    // 1) New sale deducts 2 * 15 = 30g tea (1000->970) and 2 * 30 = 60ml milk clamped to 0 (50->0)
+    prisma.posRegister.findUnique.mockResolvedValueOnce({ id: regId, sales: [] });
+    prisma.product.findMany.mockResolvedValueOnce(recipeProducts);
+
+    await http()
+      .put('/pos-registers')
+      .set('Authorization', `Bearer ${regId}`)
+      .send({ book: { table: '', bills: {} }, sales: [sale1] })
+      .expect(204);
+
+    expect(prisma.ingredient.update).toHaveBeenCalledWith({
+      where: { id: 'ing-tea' },
+      data: { stockQty: 970 },
+    });
+    expect(prisma.ingredient.update).toHaveBeenCalledWith({
+      where: { id: 'ing-milk' },
+      data: { stockQty: 0 },
+    });
+
+    // 2) Re-syncing the same sale must NOT deduct again
+    prisma.ingredient.update.mockClear();
+    prisma.posRegister.findUnique.mockResolvedValueOnce({ id: regId, sales: [sale1] });
+    await http()
+      .put('/pos-registers')
+      .set('Authorization', `Bearer ${regId}`)
+      .send({ book: { table: '', bills: {} }, sales: [sale1] })
+      .expect(204);
+    expect(prisma.ingredient.update).not.toHaveBeenCalled();
+
+    // 3) Equal-split 2nd share ("หารเท่า คนที่ 2/2") must NOT double-deduct
+    const share1 = {
+      id: '#2001',
+      time: 2000,
+      table: '2',
+      items: [{ remoteId: 'prod-tea', name: 'ชาไทยเย็น', qty: 1, price: 55 }],
+      total: 28,
+      discount: 0,
+      method: 'เงินสด',
+      share: 'หารเท่า คนที่ 1/2',
+    };
+    const share2 = {
+      ...share1,
+      id: '#2002',
+      total: 27,
+      paidBefore: 28,
+      share: 'หารเท่า คนที่ 2/2',
+    };
+    prisma.posRegister.findUnique.mockResolvedValueOnce({ id: regId, sales: [sale1] });
+    prisma.product.findMany.mockResolvedValueOnce(recipeProducts);
+    await http()
+      .put('/pos-registers')
+      .set('Authorization', `Bearer ${regId}`)
+      .send({ book: { table: '', bills: {} }, sales: [sale1, share1, share2] })
+      .expect(204);
+    expect(prisma.ingredient.update).toHaveBeenCalledWith({
+      where: { id: 'ing-tea' },
+      data: { stockQty: 985 },
+    });
+
+    // 4) Voiding sale1 restocks +30g tea (970 -> 1000)
+    prisma.ingredient.update.mockClear();
+    prisma.posRegister.findUnique.mockResolvedValueOnce({ id: regId, sales: [sale1] });
+    prisma.product.findMany.mockResolvedValueOnce([
+      {
+        id: 'prod-tea',
+        name: 'ชาไทยเย็น',
+        recipeItems: [
+          {
+            ingredientId: 'ing-tea',
+            quantity: 15,
+            ingredient: { id: 'ing-tea', stockQty: 970 },
+          },
+        ],
+      },
+    ]);
+    await http()
+      .put('/pos-registers')
+      .set('Authorization', `Bearer ${regId}`)
+      .send({
+        book: { table: '', bills: {} },
+        sales: [{ ...sale1, voided: { time: 3000, reason: 'สั่งผิด', by: 'แคชเชียร์' } }],
+      })
+      .expect(204);
+    expect(prisma.ingredient.update).toHaveBeenCalledWith({
+      where: { id: 'ing-tea' },
+      data: { stockQty: 1000 },
+    });
+  });
+
+  it('PUT /pos-registers deducts by product name fallback, handles itemised splits, and ignores menus without recipes', async () => {
+    const regId = '11111111-2222-3333-4444-555555555555';
+    prisma.posRegister.findUnique.mockResolvedValueOnce({ id: regId, sales: [] });
+    prisma.product.findMany.mockResolvedValueOnce([
+      {
+        id: 'prod-noodle',
+        name: 'ก๋วยเตี๋ยวหมูน้ำใส',
+        recipeItems: [
+          {
+            ingredientId: 'ing-pork',
+            quantity: 50,
+            ingredient: { id: 'ing-pork', stockQty: 500 },
+          },
+        ],
+      },
+      {
+        id: 'prod-water',
+        name: 'น้ำเปล่า',
+        recipeItems: [],
+      },
+    ]);
+
+    await http()
+      .put('/pos-registers')
+      .set('Authorization', `Bearer ${regId}`)
+      .send({
+        book: { table: '', bills: {} },
+        sales: [
+          {
+            id: '#split-a',
+            time: 1000,
+            table: '1',
+            items: [
+              { name: 'ก๋วยเตี๋ยวหมูน้ำใส', qty: 1, price: 60 },
+              { name: 'น้ำเปล่า', qty: 2, price: 15 },
+            ],
+            total: 90,
+            discount: 0,
+            method: 'เงินสด',
+          },
+          {
+            id: '#split-b',
+            time: 1500,
+            table: '1',
+            items: [{ name: 'ก๋วยเตี๋ยวหมูน้ำใส', qty: 2, price: 60 }],
+            total: 120,
+            discount: 0,
+            method: 'โอน',
+          },
+        ],
+      })
+      .expect(204);
+
+    // Total deducted across both itemised split bills: (1 + 2) * 50g = 150g (500 -> 350)
+    expect(prisma.ingredient.update).toHaveBeenCalledTimes(1);
+    expect(prisma.ingredient.update).toHaveBeenCalledWith({
+      where: { id: 'ing-pork' },
+      data: { stockQty: 350 },
+    });
+  });
+
+  it('POST/PATCH/DELETE /stores handles creation with initial tables, duplicate code 409, rate validation, and last-store protection', async () => {
+    // Reject blank store name
+    await http().post('/stores').send({ name: '  ' }).expect(400);
+
+    // Reject invalid VAT > 100
+    prisma.branch.findMany.mockResolvedValueOnce([]);
+    await http().post('/stores').send({ name: 'Mellow Cafe', vatRate: 150 }).expect(400);
+
+    // Create store with 3 initial tables
+    prisma.branch.findMany.mockResolvedValueOnce([{ code: 'HQ' }]);
+    await http()
+      .post('/stores')
+      .send({ name: 'Mellow Cafe', code: 'mellow', initialTableCount: 3 })
+      .expect(201);
+    expect(prisma.branch.create).toHaveBeenCalledWith(
+      expect.objectContaining({
+        data: expect.objectContaining({ name: 'Mellow Cafe', code: 'MELLOW' }),
+      }),
+    );
+    expect(prisma.diningTable.createMany).toHaveBeenCalledWith({
+      data: [
+        expect.objectContaining({ branchId: 'new', name: '1', displayOrder: 1 }),
+        expect.objectContaining({ branchId: 'new', name: '2', displayOrder: 2 }),
+        expect.objectContaining({ branchId: 'new', name: '3', displayOrder: 3 }),
+      ],
+    });
+
+    // Reject duplicate code
+    prisma.branch.findMany.mockResolvedValueOnce([{ code: 'MELLOW' }]);
+    await http()
+      .post('/stores')
+      .send({ name: 'ร้านซ้ำ', code: 'mellow' })
+      .expect(409);
+
+    // Block deleting the last remaining store
+    prisma.branch.findUnique.mockResolvedValueOnce({ id: 'b1', name: 'สาขาหลัก' });
+    prisma.branch.findMany.mockResolvedValueOnce([{ id: 'b1' }]);
+    await http().delete('/stores/b1').expect(409);
+    expect(prisma.branch.delete).not.toHaveBeenCalled();
+  });
+
+  it('POST/DELETE /stores/:storeId/tables prevents duplicate names, bulk-creates next free numbers, and deletes tables', async () => {
+    // Duplicate table name in same store -> 409
+    prisma.branch.findUnique.mockResolvedValueOnce({ id: 'b1' });
+    prisma.diningTable.findMany.mockResolvedValueOnce([
+      { id: 't1', name: 'A1', displayOrder: 1 },
+    ]);
+    await http()
+      .post('/stores/b1/tables')
+      .send({ name: 'a1', seats: 4 })
+      .expect(409);
+
+    // Bulk add skips existing "A1" and creates "A2", "A3"
+    prisma.branch.findUnique.mockResolvedValueOnce({ id: 'b1' });
+    prisma.diningTable.findMany.mockResolvedValueOnce([
+      { name: 'A1', displayOrder: 1 },
+    ]);
+    await http()
+      .post('/stores/b1/tables/bulk')
+      .send({ count: 2, prefix: 'A', zone: 'ในร้าน', seats: 4 })
+      .expect(201);
+    expect(prisma.diningTable.createMany).toHaveBeenCalledWith({
+      data: [
+        expect.objectContaining({ branchId: 'b1', name: 'A2', zone: 'ในร้าน', seats: 4 }),
+        expect.objectContaining({ branchId: 'b1', name: 'A3', zone: 'ในร้าน', seats: 4 }),
+      ],
+    });
+
+    // Delete table -> 200 (and 404 when missing)
+    prisma.diningTable.findUnique.mockResolvedValueOnce(null);
+    await http().delete('/stores/b1/tables/nope').expect(404);
+
+    prisma.diningTable.findUnique.mockResolvedValueOnce({ id: 't1', branchId: 'b1' });
+    await http().delete('/stores/b1/tables/t1').expect(200);
+    expect(prisma.diningTable.delete).toHaveBeenCalledWith({ where: { id: 't1' } });
   });
 });

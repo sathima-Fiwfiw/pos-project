@@ -1,0 +1,248 @@
+.stores-page {
+  padding: 24px 36px 48px;
+  display: flex;
+  flex-direction: column;
+  gap: 20px;
+}
+
+.stores-layout {
+  display: grid;
+  grid-template-columns: 300px minmax(0, 1fr);
+  gap: 24px;
+  align-items: start;
+}
+
+.store-list-card {
+  padding: 18px 16px;
+  display: flex;
+  flex-direction: column;
+  gap: 14px;
+}
+
+.store-list-card__header {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 10px;
+  padding: 0 4px;
+}
+
+.store-list-card__title {
+  margin: 0;
+  font-size: 14.5px;
+  font-weight: 600;
+  color: var(--color-text-muted);
+}
+
+.store-add-btn {
+  height: 34px;
+  padding: 0 12px;
+  font-size: 13px;
+}
+
+.store-list {
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+}
+
+.store-item-btn {
+  width: 100%;
+  padding: 12px 14px;
+  border-radius: var(--radius-sm);
+  border: 1px solid transparent;
+  background-color: transparent;
+  text-align: left;
+  display: flex;
+  flex-direction: column;
+  gap: 4px;
+  transition: background-color var(--transition-fast), border-color var(--transition-fast);
+}
+
+.store-item-btn:hover {
+  background-color: var(--color-bg-canvas);
+}
+
+.store-item-btn--selected,
+.store-item-btn--selected:hover {
+  background-color: var(--color-brand-soft);
+  border-color: rgba(217, 78, 31, 0.2);
+}
+
+.store-item-btn__top {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+}
+
+.store-item-btn__name {
+  display: inline-flex;
+  align-items: center;
+  gap: 8px;
+  font-size: 15px;
+  font-weight: 600;
+  color: var(--color-text-primary);
+}
+
+.store-item-btn--selected .store-item-btn__name {
+  color: var(--color-brand-text-dark);
+}
+
+.store-item-btn__meta {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  font-size: 12.5px;
+  color: var(--color-text-muted);
+  padding-left: 23px;
+}
+
+.store-status-dot {
+  width: 8px;
+  height: 8px;
+  border-radius: 50%;
+  flex-shrink: 0;
+}
+
+.store-status-dot--active {
+  background-color: var(--color-success);
+}
+
+.store-status-dot--setup {
+  background-color: #d97706;
+}
+
+.store-detail-col {
+  display: flex;
+  flex-direction: column;
+  gap: 20px;
+  min-width: 0;
+}
+
+.tables-panel {
+  display: flex;
+  flex-direction: column;
+  gap: 20px;
+}
+
+.tables-kpi-grid {
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+}
+
+.tables-toolbar {
+  justify-content: flex-end;
+}
+
+.tables-empty {
+  padding: 40px 24px;
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  gap: 14px;
+  color: var(--color-text-muted);
+}
+
+.tables-empty p {
+  margin: 0;
+  font-size: var(--text-base);
+}
+
+.tables-grid {
+  display: grid;
+  grid-template-columns: repeat(auto-fill, minmax(210px, 1fr));
+  gap: 14px;
+}
+
+.table-card {
+  padding: 16px 18px;
+  display: flex;
+  flex-direction: column;
+  justify-content: space-between;
+  gap: 14px;
+  transition: border-color var(--transition-fast);
+}
+
+.table-card:hover {
+  border-color: var(--color-brand-accent);
+}
+
+.table-card--inactive {
+  opacity: 0.62;
+  background-color: var(--color-bg-canvas);
+}
+
+.table-card__top {
+  display: flex;
+  align-items: flex-start;
+  justify-content: space-between;
+  gap: 10px;
+}
+
+.table-card__name {
+  display: block;
+  font-size: 16px;
+  font-weight: 700;
+  color: var(--color-text-primary);
+}
+
+.table-card__meta {
+  margin-top: 3px;
+  font-size: 13px;
+  color: var(--color-text-muted);
+}
+
+.table-card__actions {
+  display: flex;
+  align-items: center;
+  justify-content: flex-end;
+  gap: 8px;
+  padding-top: 10px;
+  border-top: 1px solid var(--color-border-row);
+}
+
+.store-settings-card__body {
+  padding: 24px 28px;
+  display: flex;
+  flex-direction: column;
+  gap: 18px;
+}
+
+.store-settings-card__footer {
+  padding: 16px 28px;
+  border-top: 1px solid var(--color-border-row);
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 12px;
+  flex-wrap: wrap;
+}
+
+.form-row-3 {
+  display: grid;
+  grid-template-columns: repeat(3, minmax(0, 1fr));
+  gap: 14px;
+}
+
+.bulk-tables-form {
+  display: flex;
+  flex-direction: column;
+  gap: 14px;
+  margin-top: 14px;
+}
+
+@media (max-width: 1024px) {
+  .stores-layout {
+    grid-template-columns: 1fr;
+  }
+
+  .form-row-3 {
+    grid-template-columns: 1fr;
+  }
+}
+
+@media (max-width: 720px) {
+  .stores-page {
+    padding: 16px 18px 36px;
+  }
+}
