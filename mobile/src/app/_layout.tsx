@@ -10,6 +10,18 @@ import {
 import { GestureHandlerRootView } from "react-native-gesture-handler";
 import { SafeAreaView } from "react-native-safe-area-context";
 import { StatusBar } from "expo-status-bar";
+import { Platform } from "react-native";
+
+// In a browser, holding a finger down selects the text under it and offers to
+// copy. A till is not a document: only what is typed into stays selectable.
+// Set on <body> so that dialogs, which render outside the app root, get it too.
+if (Platform.OS === "web" && typeof document !== "undefined") {
+  const style = document.createElement("style");
+  style.textContent =
+    "body{-webkit-user-select:none;user-select:none;-webkit-touch-callout:none}" +
+    "input,textarea{-webkit-user-select:text;user-select:text}";
+  document.head.appendChild(style);
+}
 export default function Root() {
   const [loaded, error] = useFonts({
     IBMPlexSansThai_400Regular,
