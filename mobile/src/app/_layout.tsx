@@ -19,7 +19,10 @@ if (Platform.OS === "web" && typeof document !== "undefined") {
   const style = document.createElement("style");
   style.textContent =
     "body{-webkit-user-select:none;user-select:none;-webkit-touch-callout:none}" +
-    "input,textarea{-webkit-user-select:text;user-select:text}";
+    "input,textarea{-webkit-user-select:text;user-select:text}" +
+    // Swipe-to-delete rows ask for "pan-y" but gesture-handler leaves "none"
+    // on the web, so a finger on a bill line could not scroll the bill.
+    '[data-testid="bill-row"] *{touch-action:pan-y!important}';
   document.head.appendChild(style);
 }
 export default function Root() {
