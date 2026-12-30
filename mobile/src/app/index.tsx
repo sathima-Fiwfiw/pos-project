@@ -27,6 +27,7 @@ import {
   settleItems,
   updateBill,
   openBillKeys,
+  billIdFor,
   type Book,
 } from "../bills";
 import { Btn, T, Theme, light, night, row, useWorkspace } from "../ui";
@@ -466,7 +467,12 @@ function Register({ session }: { session: BranchSession | null }) {
     if (lock.current || !sale || !ready) return;
     lock.current = true;
     setBusy(true);
-    const order = { ...sale, method, time: Date.now() };
+    const order = {
+      ...sale,
+      method,
+      time: Date.now(),
+      billId: billIdFor(book.bills[book.table], orders, sale.id),
+    };
     const history = [order, ...orders];
     try {
       if (session) {

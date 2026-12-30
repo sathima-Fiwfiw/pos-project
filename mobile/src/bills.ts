@@ -321,6 +321,18 @@ export function takeLines(items: Line[], picks: number[]) {
   return { paid, rest };
 }
 
+// The id a new sale shares with the earlier shares of its bill. Undefined for a
+// bill part-paid before sales carried one, so the server keeps the old rule.
+export function billIdFor(
+  bill: Bill | undefined,
+  orders: Order[],
+  saleId: string,
+) {
+  const first = bill?.shares?.[0];
+  if (first) return orders.find((o) => o.id === first)?.billId;
+  return bill?.paid ? undefined : saleId;
+}
+
 // The open bill a share sale was taken from, if it has not closed since.
 export const openShare = (bills: Book["bills"], orderId: string) =>
   Object.keys(bills).find((key) => bills[key].shares?.includes(orderId));

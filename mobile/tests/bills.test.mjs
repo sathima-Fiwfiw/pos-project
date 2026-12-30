@@ -11,6 +11,7 @@ import {
   dueOf,
   shareOf,
   payShare,
+  billIdFor,
   moveTable,
   voidSale,
   openShare,
@@ -526,4 +527,23 @@ test("only bills with items block closing the shop", () => {
   };
   assert.deepEqual(openBillKeys(book), ["1"]);
   assert.deepEqual(openBillKeys({ table: "", bills: {} }), []);
+});
+
+test("shares of one bill keep one bill id, even after the first is voided", () => {
+  const orders = [];
+  let b = book("4", { 4: bill([line(0, 3)]) });
+  const share = (id) => {
+    orders.unshift({
+      id,
+      share: "x",
+      total: 10,
+      billId: billIdFor(b.bills["4"], orders, id),
+    });
+    b = payShare(b, 10, 3, id);
+  };
+  share("#1");
+  share("#2");
+  b = voidSale(orders, b, "#1", { time: 1, reason: "r", by: "b" }).book;
+  share("#3");
+  assert.deepEqual(orders.map((o) => o.billId), ["#1", "#1", "#1"]);
 });

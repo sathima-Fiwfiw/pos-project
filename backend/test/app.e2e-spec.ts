@@ -787,6 +787,58 @@ describe('POS API (e2e)', () => {
     });
   });
 
+  it('PUT /pos-registers returns only what an oversold bill took, and counts shares as one bill', async () => {
+    const regId = '123e4567-e89b-12d3-a456-426614174000';
+    let stock = 10;
+    let saved: unknown[] = [];
+    prisma.posRegister.findUnique.mockImplementation(async () => ({ id: regId, sales: saved }));
+    prisma.posRegister.update.mockImplementation(async ({ data }: { data: { sales: unknown[] } }) => {
+      saved = data.sales;
+    });
+    prisma.product.findMany.mockImplementation(async () => [
+      {
+        id: 'p1',
+        name: 'ชา',
+        recipeItems: [{ ingredientId: 'i1', quantity: 1, ingredient: { id: 'i1', stockQty: stock } }],
+      },
+    ]);
+    prisma.ingredient.update.mockImplementation(async ({ data }: { data: { stockQty: number } }) => {
+      stock = data.stockQty;
+    });
+    const put = (sales: unknown[]) =>
+      http()
+        .put('/pos-registers')
+        .set('Authorization', `Bearer ${regId}`)
+        .send({ book: { table: '', bills: {} }, sales })
+        .expect(204);
+    const sale = (id: string, qty: number, extra = {}) => ({
+      id,
+      time: Number(id),
+      items: [{ remoteId: 'p1', name: 'ชา', qty }],
+      ...extra,
+    });
+    const voided = { voided: { time: 9, reason: 'x', by: 'y' } };
+
+    await put([sale('1', 30)]);
+    expect(stock).toBe(0);
+    await put([sale('1', 30, voided)]);
+    expect(stock).toBe(10);
+
+    const first = sale('2', 4, { billId: 'b', share: 'คนที่ 1/3' });
+    const second = sale('3', 4, { billId: 'b', share: 'คนที่ 2/3', paidBefore: 5 });
+    await put([first]);
+    await put([second, first]);
+    expect(stock).toBe(6);
+    await put([second, { ...first, ...voided }]);
+    expect(stock).toBe(6);
+    // Paying what is left in one go is still the same food.
+    const rest = sale('4', 4, { billId: 'b', paidBefore: 5 });
+    await put([rest, second]);
+    expect(stock).toBe(6);
+    await put([{ ...rest, ...voided }, { ...second, ...voided }]);
+    expect(stock).toBe(10);
+  });
+
   it('POST/PATCH/DELETE /stores handles creation with initial tables, duplicate code 409, rate validation, and last-store protection', async () => {
     // Reject blank store name
     await http().post('/stores').send({ name: '  ' }).expect(400);

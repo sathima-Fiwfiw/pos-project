@@ -25,6 +25,8 @@ export type Order = {
   // One person's share of an equally split bill.
   share?: string;
   paidBefore?: number;
+  // The same on every sale taken from one bill, so its stock leaves once.
+  billId?: string;
   // Set when the sale is cancelled. The record is kept.
   voided?: Void;
 };

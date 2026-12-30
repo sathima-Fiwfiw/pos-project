@@ -31,30 +31,65 @@ function isDeductibleSale(sale: Record<string, unknown>): boolean {
   return true;
 }
 
-interface StockChangeItem {
-  remoteId?: string;
+type Sale = Record<string, unknown>;
+type Amounts = Map<string, number>;
+
+interface RecipeProduct {
+  id: string;
   name: string;
-  qty: number;
-  sign: -1 | 1;
+  recipeItems?: {
+    ingredientId: string;
+    quantity: number;
+    ingredient: { stockQty: number } | null;
+  }[];
 }
 
-function collectSaleItems(
-  sale: Record<string, unknown>,
-  sign: -1 | 1,
-  out: StockChangeItem[],
-) {
-  if (!Array.isArray(sale.items)) return;
-  for (const rawItem of sale.items as unknown[]) {
-    if (!record(rawItem)) continue;
-    const qty = Number(rawItem.qty);
-    const name = typeof rawItem.name === 'string' ? rawItem.name.trim() : '';
-    const remoteId =
-      typeof rawItem.remoteId === 'string' && rawItem.remoteId.trim()
-        ? rawItem.remoteId.trim()
-        : undefined;
-    if ((!remoteId && !name) || !Number.isFinite(qty) || qty <= 0) continue;
-    out.push({ remoteId, name, qty, sign });
+const round = (value: number) => Math.round(value * 10000) / 10000;
+
+/**
+ * What each upload should have deducted, one entry per bill. Sales sharing a
+ * billId are one bill: its food leaves stock once while any of them stands, and
+ * the latest one has the items. Older sales without billId keep the share rule.
+ */
+// shortcut: joining two part-paid tables deducts one of them twice; the POS
+// would have to send every bill id it merged.
+function bills(sales: unknown): Map<string, Sale> {
+  const found = new Map<string, Sale>();
+  if (!Array.isArray(sales)) return found;
+  for (const raw of sales as unknown[]) {
+    if (!record(raw) || typeof raw.id !== 'string') continue;
+    if (typeof raw.billId !== 'string') {
+      if (isDeductibleSale(raw)) found.set(`sale:${raw.id}`, raw);
+      continue;
+    }
+    if (record(raw.voided)) continue;
+    const key = `bill:${raw.billId}`;
+    const other = found.get(key);
+    if (!other || Number(raw.time) > Number(other.time)) found.set(key, raw);
   }
+  return found;
+}
+
+function ingredientsOf(sale: Sale, products: RecipeProduct[]): Amounts {
+  const amounts: Amounts = new Map();
+  if (!Array.isArray(sale.items)) return amounts;
+  for (const item of sale.items as unknown[]) {
+    if (!record(item)) continue;
+    const qty = Number(item.qty);
+    if (!Number.isFinite(qty) || qty <= 0) continue;
+    const name = typeof item.name === 'string' ? item.name.trim().toLowerCase() : '';
+    const product =
+      products.find((p) => p.id === item.remoteId) ??
+      products.find((p) => p.name.trim().toLowerCase() === name);
+    for (const ri of product?.recipeItems ?? []) {
+      if (!ri.ingredient || ri.quantity <= 0) continue;
+      amounts.set(
+        ri.ingredientId,
+        (amounts.get(ri.ingredientId) ?? 0) + ri.quantity * qty,
+      );
+    }
+  }
+  return amounts;
 }
 
 interface RegisterSaleItem {
@@ -218,89 +253,107 @@ export class PosRegisterController {
       });
       if (!existing) throw new NotFoundException('POS register not found');
 
-      const prevActiveById = new Map<string, Record<string, unknown>>();
-      if (Array.isArray(existing.sales)) {
-        for (const raw of existing.sales as unknown[]) {
-          if (record(raw) && typeof raw.id === 'string' && isDeductibleSale(raw)) {
-            prevActiveById.set(raw.id, raw);
-          }
+      const before = bills(existing.sales);
+      const after = bills(sales);
+      // Only the server says what a sale took out of stock.
+      const stored = new Map<unknown, Sale>();
+      for (const raw of sales as Sale[]) {
+        const { deducted: _ignored, ...sale } = raw;
+        stored.set(raw, sale);
+      }
+
+      const changed: string[] = [];
+      for (const key of new Set([...before.keys(), ...after.keys()])) {
+        const was = before.get(key);
+        const now = after.get(key);
+        if (was && now && JSON.stringify(was.items) === JSON.stringify(now.items)) {
+          if (was.deducted !== undefined) stored.get(now)!.deducted = was.deducted;
+        } else {
+          changed.push(key);
         }
       }
 
-      const nextActiveById = new Map<string, Record<string, unknown>>();
-      for (const raw of sales) {
-        if (record(raw) && typeof raw.id === 'string' && isDeductibleSale(raw)) {
-          nextActiveById.set(raw.id, raw);
-        }
-      }
-
-      const stockChanges: StockChangeItem[] = [];
-      for (const [saleId, sale] of nextActiveById) {
-        if (!prevActiveById.has(saleId)) {
-          collectSaleItems(sale, -1, stockChanges);
-        }
-      }
-      for (const [saleId, sale] of prevActiveById) {
-        if (!nextActiveById.has(saleId)) {
-          collectSaleItems(sale, 1, stockChanges);
-        }
-      }
-
-      const deltaByIngredient = new Map<string, number>();
-      const currentStockByIngredient = new Map<string, number>();
-
-      if (stockChanges.length > 0) {
-        const products = await tx.product.findMany({
+      const stock = new Map<string, number>();
+      const touched = new Set<string>();
+      if (changed.length > 0) {
+        const products: RecipeProduct[] = await tx.product.findMany({
           include: {
             recipeItems: {
               include: { ingredient: true },
             },
           },
         });
-        const productById = new Map(products.map((p) => [p.id, p]));
-        const productByName = new Map(
-          products.map((p) => [p.name.trim().toLowerCase(), p]),
-        );
-
-        for (const change of stockChanges) {
-          const product =
-            (change.remoteId ? productById.get(change.remoteId) : undefined) ??
-            (change.name ? productByName.get(change.name.toLowerCase()) : undefined);
-          if (!product || !Array.isArray(product.recipeItems)) continue;
-
-          for (const ri of product.recipeItems) {
-            if (!ri.ingredient || ri.quantity <= 0) continue;
-            const prevDelta = deltaByIngredient.get(ri.ingredientId) ?? 0;
-            deltaByIngredient.set(
-              ri.ingredientId,
-              prevDelta + change.sign * ri.quantity * change.qty,
-            );
-            if (!currentStockByIngredient.has(ri.ingredientId)) {
-              currentStockByIngredient.set(ri.ingredientId, ri.ingredient.stockQty);
-            }
+        for (const product of products) {
+          for (const ri of product.recipeItems ?? []) {
+            if (ri.ingredient) stock.set(ri.ingredientId, ri.ingredient.stockQty);
           }
+        }
+
+        const plans = changed.map((key) => {
+          const was = before.get(key);
+          const now = after.get(key);
+          const wanted = was ? ingredientsOf(was, products) : new Map<string, number>();
+          // Sales uploaded before amounts were recorded count as fully deducted.
+          const held: Amounts =
+            was && record(was.deducted)
+              ? new Map(Object.entries(was.deducted as Record<string, number>))
+              : new Map(wanted);
+          return { now, wanted, next: now && ingredientsOf(now, products), held };
+        });
+
+        // An ingredient can be on an old sale after leaving every recipe.
+        const unknown = plans
+          .flatMap((plan) => [...plan.held.keys()])
+          .filter((id) => !stock.has(id));
+        if (unknown.length > 0) {
+          const rows = await tx.ingredient.findMany({
+            where: { id: { in: unknown } },
+          });
+          for (const row of rows) stock.set(row.id, row.stockQty);
+        }
+
+        const give = (id: string, amount: number) => {
+          const onHand = stock.get(id);
+          if (onHand === undefined || amount === 0) return;
+          stock.set(id, round(onHand + amount));
+          touched.add(id);
+        };
+
+        // Returns first, so a voided bill's food is there for the next one.
+        for (const { now, wanted, next, held } of plans) {
+          for (const [id, amount] of held) {
+            const less = next ? (wanted.get(id) ?? 0) - (next.get(id) ?? 0) : amount;
+            const back = Math.min(amount, Math.max(0, less));
+            give(id, back);
+            held.set(id, round(amount - back));
+          }
+          if (!now) held.clear();
+        }
+        // Stock stops at zero; record only what was really there to take.
+        for (const { now, wanted, next, held } of plans) {
+          if (!now || !next) continue;
+          for (const [id, amount] of next) {
+            const more = amount - (wanted.get(id) ?? 0);
+            const take = Math.min(stock.get(id) ?? 0, Math.max(0, more));
+            give(id, -take);
+            held.set(id, round((held.get(id) ?? 0) + take));
+          }
+          stored.get(now)!.deducted = Object.fromEntries(held);
         }
       }
 
-      const stockOps = Array.from(deltaByIngredient.entries())
-        .filter(([, delta]) => Math.abs(delta) > 1e-9)
-        .map(([ingredientId, delta]) => {
-          const currentStock = currentStockByIngredient.get(ingredientId) ?? 0;
-          const nextStock = Math.max(
-            0,
-            Math.round((currentStock + delta) * 10000) / 10000,
-          );
-          return tx.ingredient.update({
-            where: { id: ingredientId },
-            data: { stockQty: nextStock },
-          });
-        });
+      const stockOps = [...touched].map((id) =>
+        tx.ingredient.update({
+          where: { id },
+          data: { stockQty: stock.get(id) },
+        }),
+      );
 
       await tx.posRegister.update({
         where: { id },
         data: {
           book: book as Prisma.InputJsonObject,
-          sales: sales as Prisma.InputJsonArray,
+          sales: (sales as Sale[]).map((raw) => stored.get(raw)) as Prisma.InputJsonArray,
         },
       });
       await Promise.all(stockOps);
