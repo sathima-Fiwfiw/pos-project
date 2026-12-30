@@ -247,7 +247,24 @@
   }
 }
 
-.table-card__actions .action-btn:disabled {
-  opacity: 0.4;
+.table-card__actions .action-btn--delete {
+  color: var(--color-danger);
+  border: 1px solid currentColor;
+}
+
+.table-card__actions .action-btn--delete:disabled {
+  color: var(--color-text-muted);
+  border: 1px dashed var(--color-border-default);
+  background: var(--color-bg-subtle);
   cursor: not-allowed;
+}
+
+.tables-lock-notice {
+  margin-bottom: 12px;
+  padding: 10px 14px;
+  border-radius: 8px;
+  background: var(--color-danger-soft);
+  color: var(--color-danger);
+  font-size: var(--text-sm);
+  font-weight: 500;
 }

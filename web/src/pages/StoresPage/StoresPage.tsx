@@ -545,8 +545,9 @@ export function StoresPage({
                   ) : (
                     <>
                     {activeStore?.status === 'active' && (
-                      <p id="delete-table-locked">
-                        ร้านเปิดให้บริการอยู่ จึงลบโต๊ะไม่ได้
+                      <p id="delete-table-locked" className="tables-lock-notice">
+                        ร้านเปิดให้บริการอยู่ จึงลบโต๊ะไม่ได้ ถ้าต้องการลบ
+                        ให้เปลี่ยนสถานะร้านเป็น “กำลังตั้งค่า (Setup)” ก่อน
                       </p>
                     )}
                     <div className="tables-grid">
@@ -594,7 +595,7 @@ export function StoresPage({
                               }
                               onClick={() => setDeleteTableTarget(table)}
                             >
-                              ลบ
+                              {activeStore?.status === 'active' ? 'ลบไม่ได้' : 'ลบโต๊ะ'}
                             </button>
                           </div>
                         </div>
