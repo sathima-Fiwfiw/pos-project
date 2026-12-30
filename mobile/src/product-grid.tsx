@@ -16,6 +16,7 @@ import {
   X,
 } from "lucide-react-native";
 import { categoryFilters, isMeal } from "./catalog";
+import { Dialog, DialogTitle } from "./dialog";
 import Food from "./Food";
 import { type Line, money } from "./model";
 import { Feedback } from "./Motion";
@@ -56,6 +57,13 @@ export default function ProductGrid(p: Props) {
   const [category, select] = useState("");
   const [marking, setMarking] = useState(false);
   const [status, setStatus] = useState<"all" | "sold" | "open">("all");
+  // The card held down to change whether it is sold out.
+  const [held, hold] = useState<Line | null>(null);
+  const heldSold = !!held && p.soldOut.includes(held.productId);
+  const soldTotal = p.catalog.filter((line) =>
+    p.soldOut.includes(line.productId),
+  ).length;
+  const soldLabel = soldTotal ? "ของหมด (" + soldTotal + ")" : "ตั้งของหมด";
   const filters = categoryFilters(
     p.categories,
     p.catalog.map((line) => p.categoryOf(line.productId)),
@@ -170,11 +178,12 @@ export default function ProductGrid(p: Props) {
           <Btn
             active={marking}
             disabled={p.loading}
-            label={marking ? "เสร็จสิ้น" : "ตั้งของหมด"}
+            label={marking ? "เสร็จสิ้น" : soldLabel}
             style={{
               gap: spacing.xs,
               paddingHorizontal: compact ? spacing.sm : spacing.md,
               minHeight: touch.minSize + 2,
+              ...(!marking && { borderColor: c.danger }),
             }}
             on={() => {
               setStatus("all");
@@ -185,15 +194,15 @@ export default function ProductGrid(p: Props) {
             {marking ? (
               <Check size={18} color={colors.surface} />
             ) : (
-              <PackageX size={18} color={c.muted} />
+              <PackageX size={18} color={c.danger} />
             )}
             {menuWidth >= 340 * fontScale && (
               <T
                 b
                 size={typeSize.label}
-                color={marking ? colors.surface : c.ink}
+                color={marking ? colors.surface : c.danger}
               >
-                {marking ? "เสร็จสิ้น" : "ตั้งของหมด"}
+                {marking ? "เสร็จสิ้น" : soldLabel}
               </T>
             )}
           </Btn>
@@ -342,11 +351,37 @@ export default function ProductGrid(p: Props) {
             sold={p.soldOut.includes(item.productId)}
             marking={marking}
             toggleSold={p.toggleSold}
+            hold={hold}
             edit={p.edit}
             add={p.add}
           />
         )}
       />
+      {held && (
+        <Dialog close={() => hold(null)} maxWidth={360}>
+          <DialogTitle title={held.name} close={() => hold(null)} />
+          <View style={{ padding: spacing.lg }}>
+            <Btn
+              active={!heldSold}
+              style={{
+                minHeight: touch.primaryCtaHeight,
+                ...(heldSold && {
+                  backgroundColor: c.goodBg,
+                  borderColor: c.good,
+                }),
+              }}
+              on={() => {
+                p.toggleSold(held.productId);
+                hold(null);
+              }}
+            >
+              <T b color={heldSold ? c.good : colors.surface}>
+                {heldSold ? "กลับมาขาย" : "ตั้งเป็นของหมด"}
+              </T>
+            </Btn>
+          </View>
+        </Dialog>
+      )}
     </View>
   );
 }
@@ -358,6 +393,7 @@ function ProductTile({
   sold,
   marking,
   toggleSold,
+  hold,
   edit,
   add,
 }: Pick<Props, "toggleSold" | "edit" | "add"> & {
@@ -366,6 +402,7 @@ function ProductTile({
   qty: number;
   sold: boolean;
   marking: boolean;
+  hold: (line: Line) => void;
 }) {
   const c = useTheme();
   const configurable = line.options.length > 0 || isMeal(line);
@@ -387,9 +424,13 @@ function ProductTile({
         card
         accessibilityRole={marking ? undefined : "button"}
         accessibilityLabel={line.name + (sold ? " ของหมด" : "")}
-        accessibilityHint={money(line.price) + " แตะเพื่อดูรายละเอียด"}
-        disabled={marking || sold}
-        onPress={() => edit(line)}
+        accessibilityHint={
+          money(line.price) + " แตะเพื่อดูรายละเอียด กดค้างเพื่อตั้งของหมด"
+        }
+        // A sold-out card stays pressable so holding it can bring it back.
+        disabled={marking}
+        onPress={() => !sold && edit(line)}
+        onLongPress={() => hold(line)}
         style={({ pressed }) => ({
           flexGrow: 1,
           backgroundColor: c.panel,
@@ -506,6 +547,7 @@ function ProductTile({
             marginTop: 0,
             paddingHorizontal: spacing.xs,
             borderColor: sold ? c.good : c.line,
+            ...(sold && { backgroundColor: c.goodBg }),
           }}
         >
           <T

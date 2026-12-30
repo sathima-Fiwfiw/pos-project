@@ -31,20 +31,13 @@ test("preparing a configured order or a drink preserves its current options", ()
   assert.equal(prepareOptions(drink), drink);
 });
 
-test("related categories share one filter and empty ones are hidden", () => {
-  const names = [
-    "ทั้งหมด",
-    "ก๋วยเตี๋ยว",
-    "เกาเหลา",
-    "เครื่องดื่ม",
-    "ชานมไข่มุก",
-    "ของหวาน",
-    "ของฝาก",
-  ];
-  assert.deepEqual(categoryFilters(names, [1, 2, 4, 3, 6]), [
+test("filters follow the web's categories one for one, hiding empty ones", () => {
+  const names = ["ทั้งหมด", "ก๋วยเตี๋ยว", "เกาเหลา", "เครื่องดื่ม", "ชานมไข่มุก", "ของหวาน"];
+  assert.deepEqual(categoryFilters(names, [1, 2, 4, 3]), [
     { label: "ทั้งหมด", members: [] },
-    { label: "ก๋วยเตี๋ยว/เกาเหลา", members: [1, 2] },
-    { label: "เครื่องดื่ม", members: [3, 4] },
-    { label: "ของฝาก", members: [6] },
+    { label: "ก๋วยเตี๋ยว", members: [1] },
+    { label: "เกาเหลา", members: [2] },
+    { label: "เครื่องดื่ม", members: [3] },
+    { label: "ชานมไข่มุก", members: [4] },
   ]);
 });

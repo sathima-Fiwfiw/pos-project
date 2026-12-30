@@ -38,24 +38,15 @@ export const catalog: Line[] = [
 // Keep existing product IDs stable for receipts already saved on the device.
 const categoryIds = [1, 1, 1, 1, 1, 1, 1, 2, 3, 4, 1, 2, 2, 2, 3, 3, 3, 4];
 export const categoryOf = (id: number) => categoryIds[id];
-// Chips that share a filter button. Categories not listed keep their own.
-const filterGroups = [
-  { label: "ก๋วยเตี๋ยว/เกาเหลา", names: ["ก๋วยเตี๋ยว", "เกาเหลา"] },
-  { label: "เครื่องดื่ม", names: ["เครื่องดื่ม", "ชานมไข่มุก"] },
-];
-
-// names[0] is "ทั้งหมด"; members are indexes into names. Empty chips are dropped.
+// One filter per category set up on the web, in the web's order.
+// names[0] is "ทั้งหมด"; members are indexes into names. Empty ones are dropped.
 export function categoryFilters(names: string[], itemCategories: number[]) {
-  const filters = [{ label: names[0], members: [] as number[] }];
-  names.forEach((name, index) => {
-    if (!index || !itemCategories.includes(index)) return;
-    const label =
-      filterGroups.find((group) => group.names.includes(name))?.label ?? name;
-    const same = filters.find((filter, i) => i && filter.label === label);
-    if (same) same.members.push(index);
-    else filters.push({ label, members: [index] });
-  });
-  return filters;
+  return [
+    { label: names[0], members: [] as number[] },
+    ...names
+      .map((label, index) => ({ label, members: [index] }))
+      .filter((_, index) => index && itemCategories.includes(index)),
+  ];
 }
 export const isMeal = (line: Line) => line.categoryName === "อาหารจานเดียว";
 

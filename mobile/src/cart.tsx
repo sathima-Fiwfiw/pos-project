@@ -575,6 +575,7 @@ function CartLine({
     <Reveal move style={{ borderBottomWidth: 1, borderColor: c.divider }}>
       {/* Swipe only reveals the button, so a stray swipe cannot delete. */}
       <Swipeable
+        testID="bill-row"
         friction={1.5}
         rightThreshold={40}
         dragOffsetFromRight={-20}
