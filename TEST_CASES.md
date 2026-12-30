@@ -9,6 +9,7 @@
 | ส่วนงาน | คำสั่งรันทดสอบ | ไฟล์ทดสอบ | จำนวนเคส |
 | :--- | :--- | :--- | :---: |
 | **Backend API (E2E)** | `cd backend` → `npm run test:e2e` | `backend/test/app.e2e-spec.ts` | 31 |
+| **Backend API + ฐานข้อมูลจริง** (ต้องเปิด Postgres; ใช้ `pos_e2e_test` ไม่แตะ `pos_db`) | `cd backend` → `npm run test:db` | `backend/test/app.db-spec.ts` | 11 |
 | **Web Excel Parser** | `cd web` → `npm test` | `web/tests/excel.test.mjs` | 6 |
 | **Mobile POS Logic** | `cd mobile` → `node --test tests/bills.test.mjs tests/catalog.test.mjs` | `mobile/tests/bills.test.mjs`, `mobile/tests/catalog.test.mjs` | 41 |
 
