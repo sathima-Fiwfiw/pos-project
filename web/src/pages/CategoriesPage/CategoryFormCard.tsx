@@ -146,6 +146,24 @@ export function CategoryFormCard({
               </button>
             </div>
 
+            <div className="toggle-card">
+              <div className="toggle-card__text">
+                <span className="toggle-card__title" id="kitchen-toggle-label">
+                  ส่งเข้าจอครัว
+                </span>
+              </div>
+              <button
+                type="button"
+                role="switch"
+                aria-checked={values.toKitchen}
+                aria-labelledby="kitchen-toggle-label"
+                className={`toggle-switch ${values.toKitchen ? 'toggle-switch--on' : ''}`}
+                onClick={() => onChange({ toKitchen: !values.toKitchen })}
+              >
+                <span className="toggle-switch__knob" />
+              </button>
+            </div>
+
             {errorMessage && (
               <p className="form-card__error" role="alert">
                 {errorMessage}

@@ -27,6 +27,7 @@ const fakePrisma = () => ({
   diningTable: fakeModel(),
   user: fakeModel(),
   role: fakeModel(),
+  kitchenTicket: { ...fakeModel(), upsert: vi.fn() },
   // Every request below signs in as an admin unless a test says otherwise.
   session: {
     ...fakeModel(),
@@ -1053,5 +1054,43 @@ describe('POS API (e2e)', () => {
     prisma.posRegister.findMany.mockResolvedValue([{ id: regId, sales: saved, book: null, updatedAt: new Date() }]);
     const { body } = await http().get('/pos-registers/sales').expect(200);
     expect(body.sales.map((s: { lines: { cost: number | null }[] }) => s.lines[0].cost)).toEqual([10, null]);
+  });
+
+  it('sends only what needs cooking to the kitchen, once', async () => {
+    signedInAs('BRANCH');
+    prisma.product.findMany.mockResolvedValue([
+      { id: 'noodle', category: { toKitchen: true } },
+      { id: 'water', category: { toKitchen: false } },
+    ]);
+    const item = (remoteId: string) => ({ remoteId, name: remoteId, qty: 1 });
+    const ticket = { id: 'ticket-0001', table: '3', items: [item('noodle'), item('water')] };
+
+    await http().post('/kitchen-tickets').send(ticket).expect(204);
+    const { create, update } = prisma.kitchenTicket.upsert.mock.calls[0][0];
+    expect(create.items.map((i: { name: string }) => i.name)).toEqual(['noodle']);
+    expect(create.branchId).toBe('b1');
+    expect(update).toEqual({});
+
+    await http().post('/kitchen-tickets').send({ ...ticket, items: [item('water')] }).expect(204);
+    expect(prisma.kitchenTicket.upsert).toHaveBeenCalledTimes(1);
+    await http().post('/kitchen-tickets').send({ ...ticket, items: [] }).expect(400);
+  });
+
+  it('lets the kitchen finish orders and nothing else', async () => {
+    prisma.kitchenTicket.findUnique.mockResolvedValue({ id: 't1', branchId: 'b1' });
+    signedInAs('KITCHEN');
+    await http().get('/kitchen-tickets').expect(200);
+    await http().get('/auth/session').expect(200);
+    await http().patch('/kitchen-tickets/t1').send({ done: true }).expect(204);
+    await http().patch('/kitchen-tickets/t1').send({ served: true }).expect(403);
+    await http().post('/kitchen-tickets').send({}).expect(403);
+    await http().get('/products').expect(403);
+    await http().post('/pos-registers').expect(403);
+
+    signedInAs('BRANCH');
+    await http().patch('/kitchen-tickets/t1').send({ done: true }).expect(403);
+    await http().patch('/kitchen-tickets/t1').send({ served: true }).expect(204);
+    prisma.kitchenTicket.findUnique.mockResolvedValue({ id: 't2', branchId: 'other' });
+    await http().patch('/kitchen-tickets/t2').send({ served: true }).expect(404);
   });
 });

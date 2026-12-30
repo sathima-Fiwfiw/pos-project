@@ -1,6 +1,6 @@
 import { BadRequestException, Body, Controller, Get, Headers, HttpCode, Ip, Post } from '@nestjs/common';
 import { ApiTags } from '@nestjs/swagger';
-import { AllowBranch, CurrentUser, Public, type AuthUser } from './auth.decorators.js';
+import { Allow, CurrentUser, Public, type AuthUser } from './auth.decorators.js';
 import { bearer } from './auth.guard.js';
 import { AuthService } from './auth.service.js';
 
@@ -23,13 +23,13 @@ export class AuthController {
     return this.auth.login(username, password, client === 'pos' ? 'pos' : 'web', ip);
   }
 
-  @AllowBranch()
+  @Allow('BRANCH', 'KITCHEN')
   @Get('session')
   session(@CurrentUser() user: AuthUser) {
     return user;
   }
 
-  @AllowBranch()
+  @Allow('BRANCH', 'KITCHEN')
   @Post('logout')
   @HttpCode(204)
   async logout(@Headers('authorization') authorization: string | undefined) {

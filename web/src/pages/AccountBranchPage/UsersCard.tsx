@@ -3,16 +3,18 @@ import { api } from '../../lib/api';
 import { useAuth } from '../../lib/auth';
 import type { BranchItem } from '../../types/account';
 
+type RoleCode = 'ADMIN' | 'BRANCH' | 'KITCHEN';
+
 interface Account {
   id: string;
   name: string;
   username: string;
   isActive: boolean;
-  role: { code: 'ADMIN' | 'BRANCH' };
+  role: { code: RoleCode };
   branch: { name: string } | null;
 }
 
-const ROLE_LABEL = { ADMIN: 'Admin', BRANCH: 'สาขา POS' };
+const ROLE_LABEL = { ADMIN: 'Admin', BRANCH: 'สาขา POS', KITCHEN: 'ครัว' };
 
 const message = (error: unknown) => (error instanceof Error ? error.message : 'ทำรายการไม่สำเร็จ');
 
@@ -20,7 +22,7 @@ const message = (error: unknown) => (error instanceof Error ? error.message : '�
 export function UsersCard({ branches }: { branches: BranchItem[] }) {
   const { user } = useAuth();
   const [accounts, setAccounts] = useState<Account[]>([]);
-  const [role, setRole] = useState<'ADMIN' | 'BRANCH'>('BRANCH');
+  const [role, setRole] = useState<RoleCode>('BRANCH');
   const [resetting, setResetting] = useState<string | null>(null);
   const [error, setError] = useState('');
   const [busy, setBusy] = useState(false);
@@ -164,13 +166,14 @@ export function UsersCard({ branches }: { branches: BranchItem[] }) {
             className="form-field__input"
             name="role"
             value={role}
-            onChange={(event) => setRole(event.target.value as 'ADMIN' | 'BRANCH')}
+            onChange={(event) => setRole(event.target.value as RoleCode)}
           >
             <option value="BRANCH">สาขา POS (ใช้แท็บเล็ต)</option>
+            <option value="KITCHEN">ครัว (จอครัว)</option>
             <option value="ADMIN">Admin (ดูแลระบบ)</option>
           </select>
         </label>
-        {role === 'BRANCH' && (
+        {role !== 'ADMIN' && (
           <label className="form-field">
             <span className="form-field__label">สาขา</span>
             <select className="form-field__input" name="branchId" required>

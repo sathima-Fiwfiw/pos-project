@@ -20,6 +20,7 @@ export interface CreateCategoryInput {
   displayOrder?: number;
   badgeColor?: string;
   showOnTablet?: boolean;
+  toKitchen?: boolean;
 }
 
 export interface UpdateCategoryInput {
@@ -27,6 +28,7 @@ export interface UpdateCategoryInput {
   displayOrder?: number;
   badgeColor?: string;
   showOnTablet?: boolean;
+  toKitchen?: boolean;
 }
 
 @Injectable()
@@ -46,6 +48,7 @@ export class CategoriesService {
       productCount: row._count.products,
       badgeColor: row.badgeColor,
       showOnTablet: row.showOnTablet,
+      toKitchen: row.toKitchen,
       isActive: row.isActive,
     }));
   }
@@ -73,6 +76,7 @@ export class CategoriesService {
           badgeColor: input.badgeColor || '#EA580C',
           showOnTablet,
           isActive: showOnTablet,
+          toKitchen: input.toKitchen ?? true,
         },
       });
     } catch (err) {
@@ -114,6 +118,7 @@ export class CategoriesService {
         data: {
           name,
           badgeColor: input.badgeColor ?? current.badgeColor,
+          toKitchen: input.toKitchen ?? current.toKitchen,
           showOnTablet,
           isActive: showOnTablet,
         },

@@ -21,6 +21,7 @@ function toFormValues(category: Category): CategoryFormValues {
     displayOrder: String(category.displayOrder),
     badgeColor: category.badgeColor,
     showOnTablet: category.showOnTablet,
+    toKitchen: category.toKitchen ?? true,
   };
 }
 
@@ -37,6 +38,7 @@ export function CategoriesPage({ onTriggerSync }: CategoriesPageProps) {
     displayOrder: '1',
     badgeColor: BADGE_COLORS[0].hex,
     showOnTablet: true,
+    toKitchen: true,
   });
   const [formError, setFormError] = useState<string | null>(null);
   const [deleteTarget, setDeleteTarget] = useState<Category | null>(null);
@@ -102,6 +104,7 @@ export function CategoriesPage({ onTriggerSync }: CategoriesPageProps) {
       displayOrder: String(categories.length + 1),
       badgeColor: BADGE_COLORS[0].hex,
       showOnTablet: true,
+      toKitchen: true,
     });
     setFormError(null);
     setDrawerOpen(true);
@@ -126,6 +129,7 @@ export function CategoriesPage({ onTriggerSync }: CategoriesPageProps) {
       displayOrder: Number.isNaN(parsedOrder) ? undefined : Math.max(1, parsedOrder),
       badgeColor: formValues.badgeColor,
       showOnTablet: formValues.showOnTablet,
+      toKitchen: formValues.toKitchen,
     };
 
     try {

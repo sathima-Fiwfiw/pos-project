@@ -88,7 +88,7 @@ export function SignOutDialog({ confirm, close }: { confirm: () => void; close: 
     <Dialog close={close} maxWidth={420}>
       <DialogTitle title="ออกจากระบบ" close={close} />
       <View style={{ padding: spacing.lg, gap: spacing.lg }}>
-        <T>ต้องใส่ชื่อผู้ใช้และรหัสผ่านอีกครั้งจึงจะขายต่อได้ บิลที่ค้างยังอยู่ในเครื่อง</T>
+        <T>ต้องใส่ชื่อผู้ใช้และรหัสผ่านอีกครั้งจึงจะใช้งานต่อได้ บิลที่ค้างยังอยู่ในเครื่อง</T>
         <View style={[row, { justifyContent: "flex-end", gap: spacing.sm }]}>
           <Btn on={close}>ยกเลิก</Btn>
           <Btn active on={confirm}>

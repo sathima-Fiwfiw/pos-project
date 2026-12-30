@@ -6,7 +6,7 @@ import {
   UnauthorizedException,
 } from '@nestjs/common';
 import { Reflector } from '@nestjs/core';
-import { BRANCH, PUBLIC } from './auth.decorators.js';
+import { ALLOWED, PUBLIC } from './auth.decorators.js';
 import { AuthService } from './auth.service.js';
 
 export const bearer = (header: unknown) =>
@@ -27,7 +27,8 @@ export class AuthGuard implements CanActivate {
     const user = await this.auth.userFor(bearer(request.headers.authorization));
     if (!user) throw new UnauthorizedException('กรุณาเข้าสู่ระบบ');
     request.user = user;
-    if (user.role !== 'ADMIN' && !this.reflector.getAllAndOverride<boolean>(BRANCH, targets)) {
+    const allowed = this.reflector.getAllAndOverride<string[]>(ALLOWED, targets) ?? [];
+    if (user.role !== 'ADMIN' && !allowed.includes(user.role)) {
       throw new ForbiddenException('บัญชีนี้ไม่มีสิทธิ์ทำรายการนี้');
     }
     return true;

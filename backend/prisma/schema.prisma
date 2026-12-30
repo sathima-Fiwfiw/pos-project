@@ -23,6 +23,8 @@ model Category {
   badgeColor   String    @default("#EA580C")
   showOnTablet Boolean   @default(true)
   isActive     Boolean   @default(true)
+  // False for things handed over without cooking, so the kitchen screen skips them.
+  toKitchen    Boolean   @default(true)
   products     Product[]
   createdAt    DateTime  @default(now())
   updatedAt    DateTime  @updatedAt
@@ -160,4 +162,18 @@ model Session {
   createdAt DateTime  @default(now())
 
   @@map("sessions")
+}
+
+// The id comes from the till, so sending a ticket twice cannot double an order.
+model KitchenTicket {
+  id        String    @id
+  branchId  String?
+  table     String
+  items     Json
+  createdAt DateTime  @default(now())
+  doneAt    DateTime?
+  servedAt  DateTime?
+
+  @@index([servedAt, createdAt])
+  @@map("kitchen_tickets")
 }

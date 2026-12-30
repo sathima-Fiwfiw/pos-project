@@ -171,6 +171,7 @@ export function AccountBranchPage({ focusMode }: AccountBranchPageProps) {
                   <th>สิทธิ์การใช้งาน (Permission)</th>
                   <th className="rbac-col">Admin</th>
                   <th className="rbac-col">สาขา POS</th>
+                  <th className="rbac-col">ครัว</th>
                 </tr>
               </thead>
               <tbody>
@@ -185,6 +186,11 @@ export function AccountBranchPage({ focusMode }: AccountBranchPageProps) {
                     <td className="rbac-col">
                       <span className={row.branch ? 'perm-yes' : 'perm-no'}>
                         {row.branch ? '✓' : '—'}
+                      </span>
+                    </td>
+                    <td className="rbac-col">
+                      <span className={row.kitchen ? 'perm-yes' : 'perm-no'}>
+                        {row.kitchen ? '✓' : '—'}
                       </span>
                     </td>
                   </tr>

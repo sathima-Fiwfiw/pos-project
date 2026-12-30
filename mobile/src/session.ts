@@ -6,7 +6,7 @@ export type SessionUser = {
   id: string;
   name: string;
   username: string;
-  role: "ADMIN" | "BRANCH";
+  role: "ADMIN" | "BRANCH" | "KITCHEN";
   branchId: string | null;
 };
 export type StoredSession = { token: string; user: SessionUser };

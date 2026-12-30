@@ -5,10 +5,13 @@ export interface Category {
   productCount: number;
   badgeColor: string;
   showOnTablet: boolean;
+  // Missing on the built-in samples; the server always sends it.
+  toKitchen?: boolean;
   isActive: boolean;
 }
 
 export interface CategoryFormValues {
+  toKitchen: boolean;
   name: string;
   displayOrder: string;
   badgeColor: string;
