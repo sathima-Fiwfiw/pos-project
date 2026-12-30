@@ -6,6 +6,7 @@ import {
   Check,
   ChevronDown,
   ChevronRight,
+  Link2,
   NotebookPen,
   Pencil,
   ReceiptText,
@@ -36,6 +37,8 @@ type BillActions = {
   choose: () => void;
   order: () => void;
   split: () => void;
+  joinPay?: () => void;
+  joinCount?: number;
   pay: () => void;
 };
 type CartProps = BillActions & {
@@ -62,6 +65,8 @@ export function CartBar({
   table,
   order,
   split,
+  joinPay,
+  joinCount = 0,
   pay,
   choose,
   open,
@@ -134,6 +139,17 @@ export function CartBar({
           {roomy && due > 1 && (
             <Btn style={{ ...action, flex: 1 }} on={split}>
               {bill.paid ? "เก็บคนถัดไป" : "แยกบิล"}
+            </Btn>
+          )}
+          {roomy && !!joinPay && !bill.paid && (
+            <Btn
+              style={{ ...action, flex: 1, gap: spacing.xs }}
+              on={joinPay}
+            >
+              <Link2 size={16} color={c.accent} />
+              <T b shrink size={typeSize.label} color={c.accent}>
+                รวมโต๊ะ{joinCount > 0 ? ` (${joinCount})` : ""}
+              </T>
             </Btn>
           )}
           {(!narrow || !waiting) && (
@@ -235,6 +251,15 @@ export default function Cart(p: CartProps) {
     due > 1 ? (
       <Btn style={{ ...action, flex: 1 }} on={p.split}>
         {paid ? "เก็บคนถัดไป" : "แยกบิล"}
+      </Btn>
+    ) : null;
+  const joinButton =
+    !!items.length && !paid && p.joinPay ? (
+      <Btn style={{ ...action, flex: 1, gap: spacing.xs }} on={p.joinPay}>
+        <Link2 size={16} color={c.accent} />
+        <T b center shrink size={typeSize.label} color={c.accent}>
+          จ่ายรวมโต๊ะ{(p.joinCount ?? 0) > 0 ? ` (${p.joinCount})` : ""}
+        </T>
       </Btn>
     ) : null;
 
@@ -402,9 +427,10 @@ export default function Cart(p: CartProps) {
             </Btn>
           ))}
         {short && totals}
-        {short && due > 1 && (
+        {short && (due > 1 || !!joinButton) && (
           <View style={[row, { paddingVertical: spacing.sm }]}>
             {splitButton}
+            {joinButton}
           </View>
         )}
       </ScrollView>
@@ -450,10 +476,15 @@ export default function Cart(p: CartProps) {
               "สั่งอาหาร"
             )}
           </Btn>
+          {!short && (splitButton || joinButton) && (
+            <View style={row}>
+              {splitButton}
+              {joinButton}
+            </View>
+          )}
           <View style={[row, short && { flex: 1 }]}>
-            {!short && splitButton}
             <Btn
-              style={{ ...action, flex: 1.7 }}
+              style={{ ...action, flex: 1 }}
               active={!!items.length && !waiting}
               disabled={!items.length}
               on={p.pay}

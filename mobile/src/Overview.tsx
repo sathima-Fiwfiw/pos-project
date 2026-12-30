@@ -26,22 +26,29 @@ type Props = {
   book: Book;
   tableNames?: string[];
   storeName?: string;
+  initialJoin?: { selected: string[]; payAfter?: boolean } | null;
+  onCancelInitialJoin?: () => void;
   onTable: (table: string) => void;
   onMerge: (tables: string[]) => void;
+  onMergeAndPay?: (tables: string[]) => void;
   onUnmerge: (key: string) => void;
   onMove: (from: string, to: string) => void;
 };
 
 const DEFAULT_TABLES = Array.from({ length: 12 }, (_, i) => String(i + 1));
 type Mode =
-  { kind: "join"; selected: string[] } | { kind: "move"; from?: string };
+  | { kind: "join"; selected: string[]; payAfter?: boolean }
+  | { kind: "move"; from?: string };
 
 export default function Tables({
   book,
   tableNames,
   storeName,
+  initialJoin,
+  onCancelInitialJoin,
   onTable,
   onMerge,
+  onMergeAndPay,
   onUnmerge,
   onMove,
 }: Props) {
@@ -50,8 +57,17 @@ export default function Tables({
   const available = Math.min(width - rail, 1120);
   const { tile, gap, padding, columns } = tableGrid(available, fontScale);
   const small = tile < 180 * fontScale;
-  const [mode, setMode] = useState<Mode | null>(null);
+  const [mode, setMode] = useState<Mode | null>(() =>
+    initialJoin
+      ? {
+          kind: "join",
+          selected: initialJoin.selected,
+          payAfter: initialJoin.payAfter,
+        }
+      : null,
+  );
   const joining = mode?.kind === "join" ? mode.selected : null;
+  const payAfterJoin = mode?.kind === "join" ? Boolean(mode.payAfter) : false;
   const moving = mode?.kind === "move" ? mode : null;
   // Tables come from the web settings. A table with an open bill stays listed
   // even after the web removes it, so the bill is never stranded.
@@ -76,7 +92,9 @@ export default function Tables({
     (key) => key && key !== "กลับบ้าน" && !book.bills[key].paid,
   );
   const instruction = joining
-    ? "เลือกอย่างน้อย 2 บิลที่ต้องการรวม"
+    ? payAfterJoin
+      ? "แตะเลือกโต๊ะที่มีบิลค้างที่ต้องการจ่ายรวมกัน (อย่างน้อย 2 บิล)"
+      : "เลือกอย่างน้อย 2 บิลที่ต้องการรวม"
     : moving?.from
       ? "ย้ายบิลโต๊ะ " +
         moving.from +
@@ -101,6 +119,7 @@ export default function Tables({
     const group = key.split("+");
     setMode({
       kind: "join",
+      payAfter: payAfterJoin,
       selected: selected
         ? joining.filter((t) => !group.includes(t))
         : [...joining, ...group],
@@ -121,7 +140,13 @@ export default function Tables({
               </T>
             )}
             <T b size={typeSize.screen}>
-              {joining ? "รวมโต๊ะ" : moving ? "ย้ายโต๊ะ" : "เลือกโต๊ะ"}
+              {joining
+                ? payAfterJoin
+                  ? "จ่ายรวมโต๊ะ"
+                  : "รวมโต๊ะ"
+                : moving
+                  ? "ย้ายโต๊ะ"
+                  : "เลือกโต๊ะ"}
             </T>
             <View style={[row, { flexWrap: "wrap", gap: spacing.lg }]}>
               <View style={row}>
@@ -351,7 +376,13 @@ export default function Tables({
         >
           <Btn
             style={{ minHeight: touch.primaryCtaHeight }}
-            on={() => setMode(null)}
+            on={() => {
+              if (payAfterJoin && onCancelInitialJoin) {
+                onCancelInitialJoin();
+                return;
+              }
+              setMode(null);
+            }}
           >
             ยกเลิก
           </Btn>
@@ -364,9 +395,13 @@ export default function Tables({
                 maxWidth: 340,
                 minHeight: touch.primaryCtaHeight,
               }}
-              on={() => onMerge(joining)}
+              on={() =>
+                payAfterJoin && onMergeAndPay
+                  ? onMergeAndPay(joining)
+                  : onMerge(joining)
+              }
             >
-              {"รวมบิล " + money(joinTotal)}
+              {(payAfterJoin ? "จ่ายรวมโต๊ะ " : "รวมบิล ") + money(joinTotal)}
             </Btn>
           )}
         </View>

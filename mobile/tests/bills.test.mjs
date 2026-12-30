@@ -456,3 +456,21 @@ test("ordering marks what the kitchen has, and later additions wait again", asyn
   const apart = unmergeTables(mergeTables(book, ["1", "2"]), "1+2");
   assert.equal(waitingQty([...apart.bills["1"].items, ...apart.bills["2"].items]), 2);
 });
+
+test("combining open tables at checkout merges items, discounts, and clears all combined tables on payment", async () => {
+  const { updateBill, switchTable, mergeTables, dueOf } = await import("../src/bills.ts");
+  const line = (productId, price, qty) => ({ productId, name: "p" + productId, price, qty, detail: "", options: [], note: "" });
+  let book = { table: "1", bills: {} };
+  book = updateBill(book, { items: [line(1, 50, 2)], discount: 10 });
+  book = switchTable(book, "2");
+  book = updateBill(book, { items: [line(2, 60, 1)], discount: 5 });
+
+  const merged = mergeTables(book, ["1", "2"]);
+  const mergedBill = merged.bills[merged.table];
+  assert.equal(merged.table, "1+2");
+  assert.equal(mergedBill.discount, 15);
+  assert.equal(dueOf(mergedBill), 145);
+
+  const afterPay = updateBill(merged, { items: [], discount: 0 });
+  assert.deepEqual(Object.keys(afterPay.bills), []);
+});

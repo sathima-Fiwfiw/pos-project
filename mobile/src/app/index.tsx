@@ -175,8 +175,13 @@ function Register({ session }: { session: BranchSession | null }) {
     store?: string;
   }>();
   const [ordering, setOrdering] = useState(false);
+  const [joinPayInit, setJoinPayInit] = useState<{
+    selected: string[];
+    payAfter: boolean;
+  } | null>(null);
   const go = (nextPage: string, forOrder = false) => {
     setOrdering(forOrder);
+    if (nextPage !== "tables") setJoinPayInit(null);
     router.setParams(
       storeParam ? { page: nextPage, store: storeParam } : { page: nextPage },
     );
@@ -459,7 +464,58 @@ function Register({ session }: { session: BranchSession | null }) {
     ? activeStore.tables.filter((t) => t.isActive).map((t) => t.name)
     : undefined;
 
+  function startJoinPayFromMenu() {
+    const currentBill = book.bills[table];
+    const preselected =
+      currentBill &&
+      currentBill.items.length > 0 &&
+      table &&
+      table !== "กลับบ้าน" &&
+      !currentBill.paid
+        ? table.split("+")
+        : [];
+    setJoinPayInit({ selected: preselected, payAfter: true });
+    go("tables");
+  }
+
+  function mergeTablesAndPay(selectedTables: string[]) {
+    if (!ready || selectedTables.length === 0) return;
+    if (!allowed(session, "pos.checkout")) {
+      setError("ไม่มีสิทธิ์ชำระเงิน");
+      return;
+    }
+    const mergedBook = mergeTables(book, selectedTables);
+    const mergedBill = mergedBook.bills[mergedBook.table];
+    setJoinPayInit(null);
+    if (!mergedBill) {
+      menu();
+      return;
+    }
+    const now = Date.now();
+    setBook(mergedBook);
+    setAfter({ rest: [], owed: 0, left: 0, discount: 0 });
+    setSale({
+      id: "#" + now,
+      time: now,
+      table: mergedBook.table,
+      method: "",
+      items: mergedBill.items,
+      discount: mergedBill.discount,
+      total: dueOf(mergedBill),
+      paidBefore: mergedBill.paid,
+    });
+    go("pay");
+  }
+
   const checkout = sale && page === "pay";
+  const otherOpenTablesCount = Object.entries(book.bills).filter(
+    ([k, bill]) =>
+      k &&
+      k !== "กลับบ้าน" &&
+      k !== table &&
+      !bill.paid &&
+      bill.items.length > 0,
+  ).length;
   return (
     <Theme.Provider value={c}>
       <View
@@ -475,7 +531,10 @@ function Register({ session }: { session: BranchSession | null }) {
             pending={registerPending || availabilityPending}
             tabs={tabs}
             current={current.id}
-            onTab={go}
+            onTab={(id) => {
+              setJoinPayInit(null);
+              go(id);
+            }}
             time={time}
             refreshing={refreshing}
             onRefresh={reload}
@@ -526,10 +585,17 @@ function Register({ session }: { session: BranchSession | null }) {
               />
             ) : page === "tables" ? (
               <Overview
+                key={joinPayInit ? "join-pay" : "tables"}
                 book={book}
                 tableNames={liveTableNames}
                 storeName={activeStore?.name}
+                initialJoin={joinPayInit}
+                onCancelInitialJoin={() => {
+                  setJoinPayInit(null);
+                  menu();
+                }}
                 onTable={(t) => {
+                  setJoinPayInit(null);
                   setBook((b) => switchTable(b, t));
                   // Resume a pending review only when ordering led to the table picker.
                   go("menu", ordering);
@@ -537,9 +603,11 @@ function Register({ session }: { session: BranchSession | null }) {
                 onUnmerge={(key) => setBook((b) => unmergeTables(b, key))}
                 onMove={(from, to) => setBook((b) => moveTable(b, from, to))}
                 onMerge={(tables) => {
+                  setJoinPayInit(null);
                   setBook((b) => mergeTables(b, tables));
                   menu();
                 }}
+                onMergeAndPay={mergeTablesAndPay}
               />
             ) : (
               <Menu
@@ -585,6 +653,8 @@ function Register({ session }: { session: BranchSession | null }) {
                 reviewing={ordering && !!table}
                 reviewOrder={reviewOrder}
                 confirmOrder={confirmOrder}
+                joinCount={otherOpenTablesCount}
+                onStartJoinPay={startJoinPayFromMenu}
                 pay={(choice) => {
                   if (ready) pay(choice);
                 }}

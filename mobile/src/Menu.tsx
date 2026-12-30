@@ -31,6 +31,8 @@ type Props = {
   reviewOrder: (open: boolean) => void;
   confirmOrder: () => void;
   pay: (choice?: Choice) => void;
+  joinCount?: number;
+  onStartJoinPay?: () => void;
   bill?: Bill;
   soldOut: number[];
   toggleSold: (productId: number) => void;
@@ -66,6 +68,13 @@ export default function Menu(p: Props) {
       p.reviewOrder(true);
     },
     split: () => setPanel({ kind: "split" }),
+    joinPay: p.onStartJoinPay
+      ? () => {
+          showCart(false);
+          p.onStartJoinPay?.();
+        }
+      : undefined,
+    joinCount: p.joinCount ?? 0,
     pay: () => pay(),
   };
 
