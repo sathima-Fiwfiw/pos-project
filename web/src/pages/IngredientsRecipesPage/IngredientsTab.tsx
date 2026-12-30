@@ -11,6 +11,8 @@ import {
   pickDefaultIngredientSheet,
   type ImportedIngredientRow,
 } from '../../lib/excel';
+import { Pagination } from '../../components/Pagination/Pagination';
+import { usePagination } from '../../lib/usePagination';
 import type { Ingredient, MenuRecipe } from '../../types/recipe';
 
 interface IngredientsTabProps {
@@ -84,6 +86,8 @@ export function IngredientsTab({
     return ingredients.filter((ing) => ing.name.toLowerCase().includes(q));
   }, [ingredients, searchQuery]);
 
+  const { pageItems, setPage, footer } = usePagination(filtered);
+
   const editingIngredient = useMemo(
     () => ingredients.find((ing) => ing.id === selectedId) ?? null,
     [ingredients, selectedId]
@@ -153,6 +157,8 @@ export function IngredientsTab({
     try {
       await onSaveIngredient(payload, mode === 'create');
       setSelectedId(payload.id);
+      // New ingredients are listed last; jump there so the user sees it.
+      if (mode === 'create') setPage(Number.MAX_SAFE_INTEGER);
       setDrawerOpen(false);
       setError(null);
     } catch (err) {
@@ -174,7 +180,10 @@ export function IngredientsTab({
               placeholder="ค้นหาวัตถุดิบ..."
               aria-label="ค้นหาวัตถุดิบ"
               value={searchQuery}
-              onChange={(e) => setSearchQuery(e.target.value)}
+              onChange={(e) => {
+                setSearchQuery(e.target.value);
+                setPage(1);
+              }}
             />
           </div>
           <span className="action-row__summary">
@@ -219,7 +228,7 @@ export function IngredientsTab({
               </tr>
             </thead>
             <tbody>
-              {filtered.map((ing) => {
+              {pageItems.map((ing) => {
                 const isSelected = drawerOpen && ing.id === selectedId;
                 const usedIn = usageCountMap[ing.id] ?? 0;
                 return (
@@ -287,6 +296,7 @@ export function IngredientsTab({
             </tbody>
           </table>
         </div>
+        <Pagination {...footer} />
       </section>
 
       {drawerOpen && (

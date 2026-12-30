@@ -7,6 +7,8 @@ import {
   TagIcon,
 } from '../../components/Icons';
 import { api } from '../../lib/api';
+import { Pagination } from '../../components/Pagination/Pagination';
+import { usePagination } from '../../lib/usePagination';
 import './SalesPage.css';
 
 interface SaleItem {
@@ -142,6 +144,8 @@ export function SalesPage() {
     });
   }, [dateFilteredSales, searchQuery, statusFilter]);
 
+  const { pageItems, setPage, footer } = usePagination(filteredSales);
+
   const computedSummary = useMemo(() => {
     let totalRevenue = 0;
     let billCount = 0;
@@ -263,7 +267,10 @@ export function SalesPage() {
               placeholder="ค้นหาเลขบิล, โต๊ะ, เมนู หรือวิธีชำระ..."
               aria-label="ค้นหาประวัติบิล"
               value={searchQuery}
-              onChange={(e) => setSearchQuery(e.target.value)}
+              onChange={(e) => {
+                setSearchQuery(e.target.value);
+                setPage(1);
+              }}
             />
           </div>
 
@@ -271,11 +278,10 @@ export function SalesPage() {
             className="filter-select"
             aria-label="กรองตามช่วงเวลา"
             value={dateRange}
-            onChange={(e) =>
-              setDateRange(
-                e.target.value as 'ALL' | 'TODAY' | '7D' | 'MONTH' | 'CUSTOM'
-              )
-            }
+            onChange={(e) => {
+              setDateRange(e.target.value as 'ALL' | 'TODAY' | '7D' | 'MONTH' | 'CUSTOM');
+              setPage(1);
+            }}
           >
             <option value="ALL">ทุกวัน</option>
             <option value="TODAY">วันนี้</option>
@@ -299,6 +305,7 @@ export function SalesPage() {
             }}
             onChange={(e) => {
               const val = e.target.value;
+              setPage(1);
               if (val) {
                 setSelectedDate(val > todayKey ? todayKey : val);
                 setDateRange('CUSTOM');
@@ -312,9 +319,10 @@ export function SalesPage() {
             className="filter-select"
             aria-label="กรองตามสถานะบิล"
             value={statusFilter}
-            onChange={(e) =>
-              setStatusFilter(e.target.value as 'ALL' | 'PAID' | 'VOID')
-            }
+            onChange={(e) => {
+              setStatusFilter(e.target.value as 'ALL' | 'PAID' | 'VOID');
+              setPage(1);
+            }}
           >
             <option value="ALL">ทุกสถานะ</option>
             <option value="PAID">ชำระแล้ว</option>
@@ -357,7 +365,7 @@ export function SalesPage() {
                     </td>
                   </tr>
                 ) : (
-                  filteredSales.map((sale) => (
+                  pageItems.map((sale) => (
                     <tr
                       key={`${sale.registerId}:${sale.id}`}
                       className={`sales-table__row ${
@@ -406,6 +414,7 @@ export function SalesPage() {
               </tbody>
             </table>
           </div>
+          <Pagination {...footer} />
         </section>
       )}
 

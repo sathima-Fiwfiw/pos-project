@@ -28,6 +28,8 @@ import {
   type Product,
   type ProductFormValues,
 } from '../../types/product';
+import { Pagination } from '../../components/Pagination/Pagination';
+import { usePagination } from '../../lib/usePagination';
 import './ProductsPage.css';
 
 interface ProductsPageProps {
@@ -87,7 +89,6 @@ export function ProductsPage({
   const [statusFilter, setStatusFilter] = useState<
     'ALL' | 'ACTIVE' | 'PAUSED' | 'UNPRICED'
   >('ALL');
-  const [pageSize, setPageSize] = useState(10);
   const [drawerOpen, setDrawerOpen] = useState(false);
   const [mode, setMode] = useState<'edit' | 'create'>('edit');
   const [selectedId, setSelectedId] = useState<string | null>(null);
@@ -104,7 +105,6 @@ export function ProductsPage({
   const [uploadingImage, setUploadingImage] = useState(false);
   const [deleteTarget, setDeleteTarget] = useState<Product | null>(null);
   const [importOpen, setImportOpen] = useState(false);
-  const [page, setPage] = useState(1);
   const [toastMessage, setToastMessage] = useState<string | null>(null);
   const fileInputRef = useRef<HTMLInputElement>(null);
 
@@ -172,12 +172,7 @@ export function ProductsPage({
     });
   }, [products, searchQuery, categoryFilter, statusFilter]);
 
-  const totalPages = Math.max(1, Math.ceil(filteredProducts.length / pageSize));
-  const safePage = Math.min(page, totalPages);
-  const pagedProducts = filteredProducts.slice(
-    (safePage - 1) * pageSize,
-    safePage * pageSize
-  );
+  const { pageItems: pagedProducts, setPage, footer } = usePagination(filteredProducts);
 
   const activeCount = useMemo(
     () => products.filter((p) => p.isAvailable).length,
@@ -623,50 +618,7 @@ export function ProductsPage({
             </table>
           </div>
 
-          <div className="categories-table-card__footer">
-            <div className="pagination">
-              <span>
-                แสดง {pagedProducts.length} จาก {filteredProducts.length} รายการ
-              </span>
-              <span aria-hidden="true">•</span>
-              <select
-                className="page-size-select"
-                aria-label="จำนวนรายการต่อหน้า"
-                value={pageSize}
-                onChange={(e) => {
-                  setPageSize(Number(e.target.value));
-                  setPage(1);
-                }}
-              >
-                <option value={10}>10 / หน้า</option>
-                <option value={25}>25 / หน้า</option>
-                <option value={50}>50 / หน้า</option>
-              </select>
-            </div>
-            <div className="pagination">
-              <span>
-                หน้า {safePage} / {totalPages}
-              </span>
-              <span aria-hidden="true">•</span>
-              <button
-                type="button"
-                className="pagination__btn"
-                disabled={safePage <= 1}
-                onClick={() => setPage((p) => Math.max(1, p - 1))}
-              >
-                ก่อนหน้า
-              </button>
-              <span aria-hidden="true">|</span>
-              <button
-                type="button"
-                className="pagination__btn"
-                disabled={safePage >= totalPages}
-                onClick={() => setPage((p) => Math.min(totalPages, p + 1))}
-              >
-                ถัดไป →
-              </button>
-            </div>
-          </div>
+          <Pagination {...footer} />
         </section>
       )}
 
