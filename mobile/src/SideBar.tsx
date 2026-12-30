@@ -3,6 +3,7 @@ import {
   DoorClosed,
   LogOut,
   Moon,
+  Receipt,
   RefreshCw,
   Soup,
   Sun,
@@ -29,6 +30,7 @@ type Props = {
   storeName?: string;
   onCloseShop: () => void;
   onSignOut: () => void;
+  onHistory: () => void;
 };
 
 const icon = { width: touch.minSize, paddingHorizontal: 0 };
@@ -130,6 +132,9 @@ export default function SideBar(p: Props) {
         ) : (
           <RefreshCw color={colors.surface} size={20} />
         )}
+      </Btn>
+      <Btn plain label="บิลวันนี้" style={icon} on={p.onHistory}>
+        <Receipt color={colors.surface} size={20} />
       </Btn>
       <Btn plain label="ออกจากระบบ" style={icon} on={p.onSignOut}>
         <LogOut color={colors.surface} size={20} />
