@@ -596,6 +596,20 @@
   color: #b91c1c;
 }
 
+.stock-badge--low {
+  background-color: var(--color-warning-soft);
+  color: var(--color-warning-text);
+}
+
+.low-stock-banner {
+  margin-bottom: 12px;
+  padding: 10px 14px;
+  border-radius: var(--radius-sm);
+  background-color: var(--color-warning-soft);
+  color: var(--color-warning-text);
+  font-size: 14px;
+}
+
 @media (max-width: 1024px) {
   .recipes-layout {
     grid-template-columns: minmax(0, 1fr);

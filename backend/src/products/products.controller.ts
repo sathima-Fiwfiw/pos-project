@@ -1,7 +1,9 @@
+import { AllowBranch, CurrentUser, type AuthUser } from '../auth/auth.decorators.js';
 import {
   Body,
   Controller,
   Delete,
+  ForbiddenException,
   Get,
   Param,
   Patch,
@@ -20,6 +22,7 @@ import {
 export class ProductsController {
   constructor(private readonly productsService: ProductsService) {}
 
+  @AllowBranch()
   @Get()
   findAll() {
     return this.productsService.findAll();
@@ -35,8 +38,17 @@ export class ProductsController {
     return this.productsService.create(body);
   }
 
+  // A branch may only mark a menu sold out or back on sale.
+  @AllowBranch()
   @Patch(':id')
-  update(@Param('id') id: string, @Body() body: UpdateProductInput) {
+  update(
+    @Param('id') id: string,
+    @Body() body: UpdateProductInput,
+    @CurrentUser() user: AuthUser,
+  ) {
+    if (user.role !== 'ADMIN' && Object.keys(body ?? {}).join() !== 'isAvailable') {
+      throw new ForbiddenException('บัญชีสาขาตั้งได้แค่ของหมดหรือกลับมาขาย');
+    }
     return this.productsService.update(id, body);
   }
 

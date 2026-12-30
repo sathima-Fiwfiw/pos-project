@@ -4,6 +4,7 @@ export interface Ingredient {
   unit: string;
   unitCost: number;
   stockQty: number;
+  minQty?: number | null;
   isActive: boolean;
 }
 

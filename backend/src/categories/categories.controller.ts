@@ -1,3 +1,4 @@
+import { AllowBranch } from '../auth/auth.decorators.js';
 import {
   Body,
   Controller,
@@ -20,6 +21,7 @@ import {
 export class CategoriesController {
   constructor(private readonly categoriesService: CategoriesService) {}
 
+  @AllowBranch()
   @Get()
   findAll() {
     return this.categoriesService.findAll();

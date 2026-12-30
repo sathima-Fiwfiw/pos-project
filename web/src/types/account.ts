@@ -21,31 +21,19 @@ export interface BranchItem {
   status: 'active' | 'setup';
 }
 
-export interface SampleUser {
-  id: string;
-  initials: string;
-  avatarBg: string;
-  avatarColor: string;
-  name: string;
-  meta: string;
-  roleLabel: string;
-  roleBg: string;
-  roleColor: string;
-}
-
 export const HIERARCHY_NODES: HierarchyNode[] = [
   {
     id: 'owner',
     eyebrow: 'ACCOUNT ROOT',
     eyebrowColor: '#EA580C',
-    title: '1 Owner',
-    subtitle: 'เจ้าของร้าน',
+    title: 'Admin',
+    subtitle: 'ผู้ดูแลระบบ',
     subtitleAccent: true,
     caption: 'เจ้าของบัญชีหลัก',
     relationToNext: '1 : M',
     relationColor: '#EA580C',
     variant: 'root',
-    detail: 'เจ้าของบัญชีสามารถจัดการเมนู ราคา วัตถุดิบ สูตรอาหาร และภาพรวมทุกสาขาจาก Web Config ส่วนกลาง',
+    detail: 'ผู้ดูแลระบบสามารถจัดการเมนู ราคา วัตถุดิบ สูตรอาหาร และภาพรวมทุกสาขาจาก Web Config ส่วนกลาง',
   },
   {
     id: 'branches',
@@ -63,25 +51,25 @@ export const HIERARCHY_NODES: HierarchyNode[] = [
     id: 'users',
     eyebrow: 'POS ACCOUNTS',
     eyebrowColor: '#059669',
-    title: 'Staff Users',
+    title: 'Users',
     subtitle: '',
     caption: 'ผูกประจำสาขา',
     relationToNext: '1 : 1',
     relationColor: '#059669',
     variant: 'default',
-    detail: 'พนักงานแต่ละคนมีบัญชีเข้าใช้งานแยกเฉพาะตัว ผูกกับสาขาที่ประจำและบันทึกชื่อผู้ทำรายการบนบิล',
+    detail: 'บัญชีสาขาใช้เข้าแท็บเล็ต POS และผูกกับสาขาหนึ่งสาขา บัญชี Admin เข้าได้ทั้งเว็บหลังบ้านและแท็บเล็ต',
   },
   {
     id: 'role',
     eyebrow: 'ACCESS LEVEL',
     eyebrowColor: '#475569',
     title: 'Role',
-    subtitle: 'Admin / Cashier / Staff',
+    subtitle: 'Admin / สาขา POS',
     caption: 'บทบาทการทำงาน',
     relationToNext: '1 : M',
     relationColor: '#D97706',
     variant: 'default',
-    detail: 'พนักงาน 1 คนมี 1 บทบาทหลัก เพื่อควบคุมขอบเขตการใช้งานระหว่างหน้าร้าน POS และหลังบ้าน Web Config',
+    detail: 'บัญชี 1 บัญชีมี 1 บทบาท เพื่อควบคุมขอบเขตการใช้งานระหว่างหน้าร้าน POS และหลังบ้าน Web Config',
   },
   {
     id: 'permissions',
@@ -98,16 +86,14 @@ export const HIERARCHY_NODES: HierarchyNode[] = [
 
 export interface RbacPreviewRow {
   feature: string;
-  owner: boolean;
-  manager: boolean;
-  cashier: boolean;
-  staff: boolean;
+  admin: boolean;
+  branch: boolean;
 }
 
 export const RBAC_PREVIEW_ROWS: RbacPreviewRow[] = [
-  { feature: 'จัดการหมวดหมู่ สินค้า และราคา (Web Config)', owner: true, manager: true, cashier: false, staff: false },
-  { feature: 'ดูต้นทุนวัตถุดิบและแก้ไขสูตรอาหาร', owner: true, manager: true, cashier: false, staff: false },
-  { feature: 'เปิดโต๊ะ / สั่งอาหาร / รวมโต๊ะบน Tablet POS', owner: true, manager: true, cashier: true, staff: true },
-  { feature: 'รับชำระเงิน / แยกบิล / ปิดโต๊ะ', owner: true, manager: true, cashier: true, staff: false },
-  { feature: 'ยกเลิกบิล / ให้ส่วนลดพิเศษ + บันทึก Audit Log', owner: true, manager: true, cashier: false, staff: false },
+  { feature: 'จัดการหมวดหมู่ สินค้า ราคา ร้าน และโต๊ะ (เว็บหลังบ้าน)', admin: true, branch: false },
+  { feature: 'ดูต้นทุน แก้สูตร รับของ และดูยอดขาย', admin: true, branch: false },
+  { feature: 'จัดการบัญชีผู้ใช้', admin: true, branch: false },
+  { feature: 'สั่งอาหาร รวมโต๊ะ รับชำระเงิน (แท็บเล็ต)', admin: true, branch: true },
+  { feature: 'ตั้งของหมด และเปิดปิดร้าน', admin: true, branch: true },
 ];

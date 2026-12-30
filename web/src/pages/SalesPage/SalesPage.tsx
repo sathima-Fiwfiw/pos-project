@@ -14,6 +14,8 @@ import { toLocalDateKey } from '../../lib/date';
 import { DateRangePicker, type DateRange } from './DateRangePicker';
 import { exportSales } from '../../lib/salesExport';
 import { BestSellers } from './BestSellers';
+import { ProfitReport } from './ProfitReport';
+import type { SaleLine } from '../../lib/profit';
 import './SalesPage.css';
 
 interface SaleItem {
@@ -40,6 +42,7 @@ interface SaleRecord {
     reason: string;
     by: string;
   };
+  lines?: SaleLine[];
 }
 
 interface SalesOverviewResponse {
@@ -411,6 +414,8 @@ export function SalesPage() {
           <Pagination {...footer} />
         </section>
       )}
+
+      {!loading && <ProfitReport sales={dateFilteredSales} />}
 
       {selectedSale && (
         <div

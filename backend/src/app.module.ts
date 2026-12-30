@@ -1,9 +1,14 @@
 import { Module } from '@nestjs/common';
+import { APP_GUARD } from '@nestjs/core';
 import { createObserveModule } from '@nestjs/observe';
 import { AccountController } from './account/account.controller.js';
 import { AccountService } from './account/account.service.js';
 import { AppController } from './app.controller.js';
 import { AppService } from './app.service.js';
+import { AuthController } from './auth/auth.controller.js';
+import { AuthGuard } from './auth/auth.guard.js';
+import { AuthService } from './auth/auth.service.js';
+import { UsersController } from './auth/users.controller.js';
 import { CategoriesController } from './categories/categories.controller.js';
 import { CategoriesService } from './categories/categories.service.js';
 import { IngredientsController } from './ingredients/ingredients.controller.js';
@@ -32,6 +37,8 @@ export const { ObserveModule, ObserveInstrument } = createObserveModule();
   ],
   controllers: [
     AppController,
+    AuthController,
+    UsersController,
     PosRegisterController,
     CategoriesController,
     ProductsController,
@@ -43,6 +50,8 @@ export const { ObserveModule, ObserveInstrument } = createObserveModule();
   ],
   providers: [
     AppService,
+    AuthService,
+    { provide: APP_GUARD, useClass: AuthGuard },
     CategoriesService,
     ProductsService,
     IngredientsService,

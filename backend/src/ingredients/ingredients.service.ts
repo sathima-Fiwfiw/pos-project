@@ -20,6 +20,8 @@ export interface SaveIngredientInput {
   unit?: string;
   unitCost?: number;
   stockQty?: number | null;
+  // null clears the warning level; leaving it out keeps the current one.
+  minQty?: number | null;
   isActive?: boolean;
 }
 
@@ -27,6 +29,13 @@ export interface ReceiveLine {
   ingredientId?: string;
   quantity?: number;
   totalCost?: number;
+}
+
+function checkMinQty(value: unknown) {
+  if (value === undefined || value === null) return;
+  if (typeof value !== 'number' || !Number.isFinite(value) || value < 0) {
+    throw new BadRequestException('สต็อกขั้นต่ำต้องไม่ติดลบ');
+  }
 }
 
 @Injectable()
@@ -44,6 +53,7 @@ export class IngredientsService {
       unit: row.unit,
       unitCost: row.unitCost,
       stockQty: row.stockQty,
+      minQty: row.minQty,
       isActive: row.isActive,
     }));
   }
@@ -61,6 +71,7 @@ export class IngredientsService {
     if (typeof stockQty !== 'number' || !Number.isFinite(stockQty) || stockQty < 0) {
       throw new BadRequestException('จำนวนสต็อกต้องไม่ติดลบ');
     }
+    checkMinQty(input.minQty);
 
     const duplicate = await this.prisma.ingredient.findUnique({ where: { name } });
     if (duplicate) {
@@ -74,6 +85,7 @@ export class IngredientsService {
           unit: input.unit || 'g',
           unitCost,
           stockQty,
+          minQty: input.minQty ?? null,
           isActive: input.isActive ?? true,
         },
       });
@@ -114,6 +126,8 @@ export class IngredientsService {
       }
     }
 
+    checkMinQty(input.minQty);
+
     if (nextName !== current.name) {
       const duplicate = await this.prisma.ingredient.findUnique({
         where: { name: nextName },
@@ -134,6 +148,7 @@ export class IngredientsService {
             input.stockQty !== undefined && input.stockQty !== null
               ? input.stockQty
               : current.stockQty,
+          minQty: input.minQty !== undefined ? input.minQty : current.minQty,
           isActive: input.isActive ?? current.isActive,
         },
       });

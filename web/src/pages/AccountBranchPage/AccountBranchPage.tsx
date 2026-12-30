@@ -4,8 +4,8 @@ import {
   HIERARCHY_NODES,
   RBAC_PREVIEW_ROWS,
   type BranchItem,
-  type SampleUser,
 } from '../../types/account';
+import { UsersCard } from './UsersCard';
 import './AccountBranchPage.css';
 
 interface AccountBranchPageProps {
@@ -14,7 +14,7 @@ interface AccountBranchPageProps {
 
 interface AccountOverviewResponse {
   branches: BranchItem[];
-  users: SampleUser[];
+  users: unknown[];
 }
 
 export function AccountBranchPage({ focusMode }: AccountBranchPageProps) {
@@ -22,7 +22,7 @@ export function AccountBranchPage({ focusMode }: AccountBranchPageProps) {
     focusMode === 'roles' ? 'permissions' : 'owner'
   );
   const [branches, setBranches] = useState<BranchItem[]>([]);
-  const [users, setUsers] = useState<SampleUser[]>([]);
+  const [userCount, setUserCount] = useState(0);
   const [loading, setLoading] = useState(true);
   const [loadError, setLoadError] = useState<string | null>(null);
 
@@ -30,7 +30,7 @@ export function AccountBranchPage({ focusMode }: AccountBranchPageProps) {
     try {
       const data = await api.get<AccountOverviewResponse>('/account/overview');
       setBranches(data.branches);
-      setUsers(data.users);
+      setUserCount(data.users.length);
       setLoadError(null);
     } catch {
       setLoadError(
@@ -76,7 +76,7 @@ export function AccountBranchPage({ focusMode }: AccountBranchPageProps) {
               node.id === 'branches'
                 ? `${counted ? branches.length : '–'} สาขา`
                 : node.id === 'users'
-                  ? `${counted ? users.length : '–'} พนักงาน POS`
+                  ? `${counted ? userCount : '–'} บัญชี`
                   : node.subtitle;
             return (
               <div key={node.id} className="hierarchy-step">
@@ -155,43 +155,7 @@ export function AccountBranchPage({ focusMode }: AccountBranchPageProps) {
           </ul>
         </section>
 
-        <section className="card list-card" aria-label="พนักงานและบทบาท">
-          <div className="list-card__header">
-            <h2 className="list-card__title">พนักงาน ({loading || loadError ? '–' : users.length} คน)</h2>
-          </div>
-
-          <ul className="entity-list" role="list">
-            {users.map((user) => (
-              <li key={user.id} className="entity-row">
-                <div className="user-row-left">
-                  <div
-                    className="user-avatar"
-                    style={{
-                      backgroundColor: user.avatarBg,
-                      color: user.avatarColor,
-                    }}
-                    aria-hidden="true"
-                  >
-                    {user.initials}
-                  </div>
-                  <div className="entity-row__info">
-                    <span className="entity-row__name">{user.name}</span>
-                  </div>
-                </div>
-
-                <span
-                  className="role-pill"
-                  style={{
-                    backgroundColor: user.roleBg,
-                    color: user.roleColor,
-                  }}
-                >
-                  {user.roleLabel}
-                </span>
-              </li>
-            ))}
-          </ul>
-        </section>
+        <UsersCard branches={branches} />
       </div>
 
       {focusMode === 'roles' && (
@@ -205,10 +169,8 @@ export function AccountBranchPage({ focusMode }: AccountBranchPageProps) {
               <thead>
                 <tr>
                   <th>สิทธิ์การใช้งาน (Permission)</th>
-                  <th className="rbac-col">Owner</th>
-                  <th className="rbac-col">Manager</th>
-                  <th className="rbac-col">Cashier</th>
-                  <th className="rbac-col">Staff</th>
+                  <th className="rbac-col">Admin</th>
+                  <th className="rbac-col">สาขา POS</th>
                 </tr>
               </thead>
               <tbody>
@@ -216,23 +178,13 @@ export function AccountBranchPage({ focusMode }: AccountBranchPageProps) {
                   <tr key={row.feature}>
                     <td>{row.feature}</td>
                     <td className="rbac-col">
-                      <span className={row.owner ? 'perm-yes' : 'perm-no'}>
-                        {row.owner ? '✓' : '—'}
+                      <span className={row.admin ? 'perm-yes' : 'perm-no'}>
+                        {row.admin ? '✓' : '—'}
                       </span>
                     </td>
                     <td className="rbac-col">
-                      <span className={row.manager ? 'perm-yes' : 'perm-no'}>
-                        {row.manager ? '✓' : '—'}
-                      </span>
-                    </td>
-                    <td className="rbac-col">
-                      <span className={row.cashier ? 'perm-yes' : 'perm-no'}>
-                        {row.cashier ? '✓' : '—'}
-                      </span>
-                    </td>
-                    <td className="rbac-col">
-                      <span className={row.staff ? 'perm-yes' : 'perm-no'}>
-                        {row.staff ? '✓' : '—'}
+                      <span className={row.branch ? 'perm-yes' : 'perm-no'}>
+                        {row.branch ? '✓' : '—'}
                       </span>
                     </td>
                   </tr>

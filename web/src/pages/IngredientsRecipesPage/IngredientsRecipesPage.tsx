@@ -1,5 +1,6 @@
 import { useCallback, useEffect, useState } from 'react';
 import { api } from '../../lib/api';
+import { announceIngredients } from '../../lib/stock';
 import type {
   ImportedIngredientRow,
   ImportedRecipeRow,
@@ -68,6 +69,11 @@ export function IngredientsRecipesPage({
   useEffect(() => {
     void fetchAll();
   }, [fetchAll]);
+
+  // The badge in the sidebar follows what was just saved here.
+  useEffect(() => {
+    if (!loading && !loadError) announceIngredients(ingredients);
+  }, [ingredients, loading, loadError]);
 
   const handleSaveRecipeItems = async (
     recipeId: string,

@@ -2,14 +2,31 @@ const API_BASE =
   (import.meta.env.VITE_API_URL as string | undefined)?.replace(/\/$/, '') ||
   'http://localhost:3000';
 
+const TOKEN_KEY = 'pos_token';
+export const SIGNED_OUT_EVENT = 'pos:signed-out';
+
+export const session = {
+  token: () => window.localStorage.getItem(TOKEN_KEY),
+  save: (token: string) => window.localStorage.setItem(TOKEN_KEY, token),
+  clear: () => window.localStorage.removeItem(TOKEN_KEY),
+};
+
 async function request<T>(path: string, init?: RequestInit): Promise<T> {
+  const token = session.token();
   const response = await fetch(`${API_BASE}${path}`, {
+    ...init,
     headers: {
       'Content-Type': 'application/json',
+      ...(token ? { Authorization: `Bearer ${token}` } : {}),
       ...(init?.headers ?? {}),
     },
-    ...init,
   });
+
+  // The session expired or was turned off: go back to the sign-in screen.
+  if (response.status === 401 && token && path !== '/auth/login') {
+    session.clear();
+    window.dispatchEvent(new Event(SIGNED_OUT_EVENT));
+  }
 
   if (!response.ok) {
     let message = `เกิดข้อผิดพลาด (${response.status})`;
@@ -26,6 +43,7 @@ async function request<T>(path: string, init?: RequestInit): Promise<T> {
     throw new Error(message);
   }
 
+  if (response.status === 204) return undefined as T;
   return (await response.json()) as T;
 }
 

@@ -3,6 +3,7 @@ import express from 'express';
 import { NestFactory } from '@nestjs/core';
 import { DocumentBuilder, SwaggerModule } from '@nestjs/swagger';
 import { AppModule, ObserveInstrument } from './app.module.js';
+import { AuthService } from './auth/auth.service.js';
 import {
   getProductUploadsDir,
   getUploadsRootDir,
@@ -30,6 +31,8 @@ async function bootstrap() {
     .build();
   const document = SwaggerModule.createDocument(app, swaggerConfig);
   SwaggerModule.setup('api', app, document);
+
+  await app.get(AuthService).ensureAdmin();
 
   await app.listen(process.env.PORT ?? 3000);
 }
