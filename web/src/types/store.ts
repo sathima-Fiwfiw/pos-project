@@ -14,6 +14,7 @@ export interface StoreItem {
   name: string;
   terminalInfo: string;
   status: 'active' | 'setup';
+  isOpen: boolean;
   phone: string;
   address: string;
   taxId: string;

@@ -141,6 +141,24 @@ export function StoresPage({
     void fetchStores();
   }, [fetchStores]);
 
+  // The POS opens and closes the store on another device, so keep asking.
+  useEffect(() => {
+    const timer = setInterval(async () => {
+      try {
+        const fresh = await api.get<StoreItem[]>('/stores');
+        setStores((prev) =>
+          prev.map((s) => ({
+            ...s,
+            isOpen: fresh.find((f) => f.id === s.id)?.isOpen ?? s.isOpen,
+          }))
+        );
+      } catch {
+        // Keep what is on screen; the next tick retries.
+      }
+    }, 5000);
+    return () => clearInterval(timer);
+  }, []);
+
   const activeStore = useMemo(
     () => stores.find((s) => s.id === activeStoreId) ?? stores[0] ?? null,
     [stores, activeStoreId]
@@ -153,6 +171,7 @@ export function StoresPage({
   }
 
   const tables = activeStore?.tables ?? [];
+  const deleteLocked = activeStore?.status === 'active' && activeStore.isOpen;
 
   const tableStats = useMemo(() => {
     const list = activeStore?.tables ?? [];
@@ -544,10 +563,9 @@ export function StoresPage({
                     </div>
                   ) : (
                     <>
-                    {activeStore?.status === 'active' && (
+                    {deleteLocked && (
                       <p id="delete-table-locked" className="tables-lock-notice">
-                        ร้านเปิดให้บริการอยู่ จึงลบโต๊ะไม่ได้ ถ้าต้องการลบ
-                        ให้เปลี่ยนสถานะร้านเป็น “กำลังตั้งค่า (Setup)” ก่อน
+                        ร้านเปิดอยู่ ปิดร้านบน POS ก่อนจึงลบโต๊ะได้
                       </p>
                     )}
                     <div className="tables-grid">
@@ -587,15 +605,15 @@ export function StoresPage({
                             <button
                               type="button"
                               className="action-btn action-btn--delete"
-                              disabled={activeStore?.status === 'active'}
+                              disabled={deleteLocked}
                               aria-describedby={
-                                activeStore?.status === 'active'
+                                deleteLocked
                                   ? 'delete-table-locked'
                                   : undefined
                               }
                               onClick={() => setDeleteTableTarget(table)}
                             >
-                              {activeStore?.status === 'active' ? 'ลบไม่ได้' : 'ลบโต๊ะ'}
+                              {deleteLocked ? 'ลบไม่ได้' : 'ลบโต๊ะ'}
                             </button>
                           </div>
                         </div>

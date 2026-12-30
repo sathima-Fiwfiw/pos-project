@@ -82,6 +82,7 @@ model Branch {
   name              String
   terminalInfo      String        @default("1 เครื่อง POS")
   status            String        @default("active")
+  isOpen            Boolean       @default(true)
   phone             String        @default("")
   address           String        @default("")
   taxId             String        @default("")

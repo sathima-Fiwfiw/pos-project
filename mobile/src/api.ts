@@ -237,6 +237,23 @@ export async function fetchLiveStores(): Promise<LiveStore[]> {
   return Array.isArray(data) ? (data as LiveStore[]) : [];
 }
 
+export async function setStoreOpen(
+  storeId: string,
+  isOpen: boolean,
+): Promise<void> {
+  const res = await fetch(`${API_BASE}/stores/${encodeURIComponent(storeId)}`, {
+    method: "PATCH",
+    headers: {
+      "Content-Type": "application/json",
+      Accept: "application/json",
+    },
+    body: JSON.stringify({ isOpen }),
+  });
+  if (!res.ok) {
+    throw new Error(`Failed to update store (${res.status})`);
+  }
+}
+
 export async function setProductAvailability(
   remoteId: string,
   isAvailable: boolean,
