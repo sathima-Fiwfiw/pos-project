@@ -26,7 +26,11 @@ const fakePrisma = () => ({
   branch: fakeModel(),
   diningTable: fakeModel(),
   user: fakeModel(),
-  $transaction: vi.fn((ops: Promise<unknown>[]) => Promise.all(ops)),
+  $executeRaw: vi.fn(),
+  // Takes both forms Prisma does: a list of queries, or a callback given the client.
+  $transaction: vi.fn(function (this: unknown, ops: Promise<unknown>[] | ((tx: unknown) => unknown)) {
+    return typeof ops === 'function' ? ops(this) : Promise.all(ops);
+  }),
 });
 
 describe('POS API (e2e)', () => {
