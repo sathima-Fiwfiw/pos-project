@@ -1,5 +1,6 @@
 import 'dotenv/config';
 import { PrismaClient } from '@prisma/client';
+import { addMenuImages } from './menu-images.mjs';
 
 const prisma = new PrismaClient();
 
@@ -578,6 +579,8 @@ async function main() {
       },
     });
   }
+
+  await addMenuImages(prisma);
 
   console.log('Seed completed successfully!');
 }
