@@ -277,7 +277,9 @@ export class ProductsService {
 
     for (const raw of items) {
       const name = raw.name?.trim();
-      const hasPrice = raw.price !== undefined && raw.price !== null;
+      // A blank cell is "no price", not zero: Number('') is 0.
+      const hasPrice =
+        raw.price !== undefined && raw.price !== null && String(raw.price).trim() !== '';
       const parsedPrice = hasPrice ? Number(raw.price) : undefined;
       if (
         !name ||

@@ -317,6 +317,31 @@ describe('POS API (e2e)', () => {
     });
   });
 
+  it('PUT /recipes/:productId refuses to touch the recipe on a bad body', async () => {
+    prisma.product.findUnique.mockResolvedValue({ id: 'p1' });
+    const item = { ingredientId: 'i1', quantity: 1 };
+
+    await http().put('/recipes/p1').send({}).expect(400);
+    await http().put('/recipes/p1').send({ items: [{ quantity: 1 }] }).expect(400);
+    // The ingredient does not exist.
+    await http().put('/recipes/p1').send({ items: [item] }).expect(400);
+    expect(prisma.recipeItem.deleteMany).not.toHaveBeenCalled();
+
+    await http().put('/recipes/p1').send({ items: [] }).expect(200);
+    expect(prisma.recipeItem.deleteMany).toHaveBeenCalledWith({ where: { productId: 'p1' } });
+  });
+
+  it('POST /products/import treats a blank price as no price', async () => {
+    await http()
+      .post('/products/import')
+      .send({ items: [{ name: 'ไม่มีราคา', price: '' }] })
+      .expect(201);
+    expect(prisma.product.create.mock.calls[0][0].data).toMatchObject({
+      price: 0,
+      isAvailable: false,
+    });
+  });
+
   it('DELETE /ingredients/:id removes ingredient and returns 404 when missing', async () => {
     await http().delete('/ingredients/missing').expect(404);
     expect(prisma.ingredient.delete).not.toHaveBeenCalled();
@@ -356,6 +381,7 @@ describe('POS API (e2e)', () => {
     await http().put('/recipes/missing').send({ items: [] }).expect(404);
 
     prisma.product.findUnique.mockResolvedValueOnce({ id: 'p1', name: 'ชาไทย' });
+    prisma.ingredient.findMany.mockResolvedValueOnce([{ id: 'i1' }]);
     await http()
       .put('/recipes/p1')
       .send({

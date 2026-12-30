@@ -26,6 +26,6 @@ export class RecipesController {
     @Param('productId') productId: string,
     @Body() body: { items: RecipeItemInput[] },
   ) {
-    return this.recipesService.replaceRecipe(productId, body.items ?? []);
+    return this.recipesService.replaceRecipe(productId, body?.items);
   }
 }
