@@ -43,12 +43,16 @@ function grid(width: number, minimum: number, limit: number) {
   return { columns, tile, gap, padding };
 }
 
-export function menuGrid(width: number, fontScale = 1) {
-  const minimum = width < 480 ? 136 : 166;
+// `large` is the cashier's choice of bigger pictures, so fewer cards per row.
+export function menuGrid(width: number, fontScale = 1, large = false) {
+  const minimum = large ? 260 : width < 480 ? 136 : 166;
   const metrics = grid(width, minimum * Math.max(1, fontScale), 6);
   const imageHeight = Math.max(
     88,
-    Math.min(180, Math.round(metrics.tile * 0.63)),
+    Math.min(
+      large ? 240 : 180,
+      Math.round(metrics.tile * (large ? 0.7 : 0.63)),
+    ),
   );
   return { ...metrics, imageHeight };
 }
