@@ -410,11 +410,10 @@ test("a linked share, or one whose bill has closed, can still be voided", () => 
   assert.equal(voidBlocked([share], {}, share), false);
 });
 
-test("only tables with a bill can be joined, and at least two bills", () => {
+test("joining takes at least two bills", () => {
   const start = two();
-  assert.equal(mergeTables(start, ["1", "7"]), start); // 7 is empty
-  assert.equal(mergeTables(start, ["1", "2", "7"]), start);
-  assert.equal(mergeTables(start, ["7", "8"]), start);
+  assert.equal(mergeTables(start, ["1"]), start);
+  assert.equal(mergeTables(start, ["7"]), start);
   const group = mergeTables(start, ["1", "2"]);
   assert.equal(mergeTables(group, ["1", "2"]), group); // one bill already
 });
@@ -455,4 +454,45 @@ test("ordering marks what the kitchen has, and later additions wait again", asyn
   book.bills["2"] = { items: [line(1)], discount: 0 };
   const apart = unmergeTables(mergeTables(book, ["1", "2"]), "1+2");
   assert.equal(waitingQty([...apart.bills["1"].items, ...apart.bills["2"].items]), 2);
+});
+
+test("empty tables can be joined before anyone orders", () => {
+  const joined = mergeTables(book("1", {}), ["2", "1"]);
+  assert.equal(joined.table, "1+2");
+  assert.equal(keyFor(joined.bills, "2"), "1+2");
+  assert.equal(dueOf(joined.bills["1+2"]), 0);
+  const ordered = updateBill(joined, { items: [line(0, 2)] });
+  assert.equal(dueOf(ordered.bills["1+2"]), 100);
+  assert.deepEqual(unmergeTables(ordered, "1+2").bills, { 1: bill([line(0, 2)]) });
+  assert.deepEqual(unmergeTables(joined, "1+2"), book("1", {}));
+});
+
+test("an empty table can join a table that already has a bill", () => {
+  const joined = mergeTables(book("1", { 1: bill([line(0, 1)], 5) }), ["1", "2"]);
+  assert.equal(dueOf(joined.bills["1+2"]), 45);
+  assert.deepEqual(unmergeTables(joined, "1+2").bills, { 1: bill([line(0, 1)], 5) });
+});
+
+test("a partly paid table still cannot be joined to an empty one", () => {
+  const paid = book("1", { 1: { ...bill([line(0, 2)]), paid: 50 } });
+  assert.equal(mergeTables(paid, ["1", "2"]), paid);
+});
+
+test("removing every item keeps the tables joined", () => {
+  const joined = mergeTables(book("1", { 1: bill([line(0, 1)], 5) }), ["1", "2"]);
+  const cleared = updateBill(joined, { items: [] });
+  assert.equal(keyFor(cleared.bills, "2"), "1+2");
+  assert.equal(dueOf(cleared.bills["1+2"]), 0);
+  assert.deepEqual(unmergeTables(cleared, "1+2"), book("1", {}));
+});
+
+test("paying a joined bill in full frees both tables", async () => {
+  const { settleItems } = await import("../src/bills.ts");
+  const joined = mergeTables(book("1", { 1: bill([line(0, 1)]) }), ["1", "2"]);
+  assert.deepEqual(settleItems(joined, [], 0).bills, {});
+});
+
+test("an empty joined bill is not moved, so it can always be separated", () => {
+  const joined = mergeTables(book("1", {}), ["1", "2"]);
+  assert.equal(moveTable(joined, "1", "3"), joined);
 });

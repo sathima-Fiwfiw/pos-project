@@ -109,12 +109,21 @@ export function updateBill(
     next.items = addLines([], change.items);
   }
   const bills = { ...book.bills };
-  if (next.items.length)
+  // Joined tables stay joined with nothing on the bill; see settleItems.
+  if (next.items.length || (next.parts && !next.paid))
     bills[book.table] = {
       ...next,
       discount: Math.min(next.discount, sum(next.items)),
     };
   else delete bills[book.table];
+  return { ...book, bills };
+}
+
+// What is left after paying for items. A bill paid in full closes, joined or not.
+export function settleItems(book: Book, rest: Line[], discount: number): Book {
+  if (rest.length) return updateBill(book, { items: rest, discount });
+  const bills = { ...book.bills };
+  delete bills[book.table];
   return { ...book, bills };
 }
 
@@ -148,7 +157,7 @@ export function switchTable(book: Book, to: string): Book {
 export function moveTable(book: Book, from: string, to: string): Book {
   const key = keyFor(book.bills, from);
   const bill = book.bills[key];
-  if (!bill || unassigned(key) || book.bills[keyFor(book.bills, to)])
+  if (!bill?.items.length || unassigned(key) || book.bills[keyFor(book.bills, to)])
     return book;
   const bills = { ...book.bills, [to]: { ...bill } };
   // On one table there is no longer a join to undo.
@@ -227,17 +236,14 @@ export function mergeTables(book: Book, tables: string[]): Book {
     .flatMap((key) => key.split("+"))
     .sort((a, b) => Number(a) - Number(b))
     .join("+");
-  // Joining is for settling bills together, so it takes two of them. Money
+  // Empty tables may be joined, for a group that has just sat down. Money
   // already taken belongs to one bill; it cannot be re-divided.
-  if (
-    keys.length < 2 ||
-    keys.some((key) => !book.bills[key] || book.bills[key].paid)
-  )
+  if (keys.length < 2 || keys.some((key) => book.bills[key]?.paid))
     return book;
   const bills = { ...book.bills };
   const parts: Record<string, Bill> = {};
   for (const key of keys) {
-    const bill = bills[key];
+    const bill = bills[key] ?? { items: [], discount: 0 };
     Object.assign(
       parts,
       key.includes("+") ? separate(key, bill) : { [key]: bill },

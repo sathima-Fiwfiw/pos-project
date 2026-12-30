@@ -27,6 +27,7 @@ type Props = {
   table: string;
   setTable: (t: string) => void;
   choose: () => void;
+  join: () => void;
   reviewing: boolean;
   reviewOrder: (open: boolean) => void;
   confirmOrder: () => void;
@@ -61,6 +62,7 @@ export default function Menu(p: Props) {
     bill,
     table,
     choose,
+    join: p.join,
     order: () => {
       Keyboard.dismiss();
       p.reviewOrder(true);

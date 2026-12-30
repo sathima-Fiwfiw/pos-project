@@ -1,12 +1,13 @@
 import { Feedback } from "./Motion";
 import { colors, touch, radii, spacing, typeSize } from "./theme/tokens";
-import { workspace } from "./theme/layout";
+import { workspace, stableHeight } from "./theme/layout";
 import { createContext, type ReactNode, useContext } from "react";
 import {
   View,
   Text,
   type ViewStyle,
   StyleSheet,
+  Platform,
   useWindowDimensions,
 } from "react-native";
 import { useSafeAreaInsets } from "react-native-safe-area-context";
@@ -48,7 +49,13 @@ export const Theme = createContext<Record<keyof typeof light, string>>(light);
 export const useTheme = () => useContext(Theme);
 
 export function useWorkspace() {
-  const { width, height, fontScale } = useWindowDimensions();
+  const { width, height: visible, fontScale } = useWindowDimensions();
+  const height = stableHeight(
+    visible,
+    Platform.OS === "web" && typeof document !== "undefined"
+      ? document.documentElement.clientHeight
+      : 0,
+  );
   const insets = useSafeAreaInsets();
   return workspace(
     width - insets.left - insets.right,

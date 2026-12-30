@@ -23,6 +23,7 @@ import {
   markOrdered,
   toggleSoldOut,
   unmergeTables,
+  settleItems,
   updateBill,
   type Book,
 } from "../bills";
@@ -175,8 +176,10 @@ function Register({ session }: { session: BranchSession | null }) {
     store?: string;
   }>();
   const [ordering, setOrdering] = useState(false);
+  const [joinFrom, setJoinFrom] = useState<string[]>();
   const go = (nextPage: string, forOrder = false) => {
     setOrdering(forOrder);
+    setJoinFrom(undefined);
     router.setParams(
       storeParam ? { page: nextPage, store: storeParam } : { page: nextPage },
     );
@@ -420,7 +423,7 @@ function Register({ session }: { session: BranchSession | null }) {
       }
       const remaining = after.left
         ? payShare(book, order.total, after.left, order.id)
-        : updateBill(book, { items: after.rest, discount: after.discount });
+        : settleItems(book, after.rest, after.discount);
       const next =
         after.left || after.rest.length
           ? remaining
@@ -527,6 +530,7 @@ function Register({ session }: { session: BranchSession | null }) {
             ) : page === "tables" ? (
               <Overview
                 book={book}
+                joinFrom={joinFrom}
                 tableNames={liveTableNames}
                 storeName={activeStore?.name}
                 onTable={(t) => {
@@ -582,6 +586,10 @@ function Register({ session }: { session: BranchSession | null }) {
                 table={table}
                 setTable={(t) => setBook((b) => switchTable(b, t))}
                 choose={() => go("tables")}
+                join={() => {
+                  go("tables");
+                  setJoinFrom(table.split("+"));
+                }}
                 reviewing={ordering && !!table}
                 reviewOrder={reviewOrder}
                 confirmOrder={confirmOrder}
