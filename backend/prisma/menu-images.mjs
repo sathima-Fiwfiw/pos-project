@@ -22,6 +22,9 @@ const images = {
   'red-pork-plate': ['หมูแดงจานเล็ก'],
   'drinking-water': ['น้ำเปล่า'],
   'thai-iced-tea': ['ชาเย็น'],
+  'egg-noodle-wonton': ['บะหมี่เกี๊ยวหมูสับ'],
+  'gaolao-red-pork': ['เกาเหลาหมูแดง'],
+  'gaolao-tomyum': ['เกาเหลาต้มยำ'],
 };
 
 export async function addMenuImages(prisma) {
