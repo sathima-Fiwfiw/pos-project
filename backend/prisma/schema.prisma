@@ -185,7 +185,7 @@ model KitchenTicket {
   items     Json
   createdAt DateTime  @default(now())
   doneAt    DateTime?
-  servedAt  DateTime?
+  servedAt  DateTime? // No longer written; kept so db push does not drop a column.
 
   @@index([servedAt, createdAt])
   @@map("kitchen_tickets")

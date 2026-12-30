@@ -2,7 +2,6 @@ import {
   BadRequestException,
   Body,
   Controller,
-  ForbiddenException,
   Get,
   HttpCode,
   NotFoundException,
@@ -15,13 +14,15 @@ import { Allow, CurrentUser, type AuthUser } from '../auth/auth.decorators.js';
 import { PrismaService } from '../prisma/prisma.service.js';
 
 const DAY_MS = 24 * 60 * 60 * 1000;
+// How long a finished ticket can still be taken back.
+const UNDO_MS = 15 * 60 * 1000;
 
 const record = (value: unknown): value is Record<string, unknown> =>
   typeof value === 'object' && value !== null && !Array.isArray(value);
 
 const text = (value: unknown, max: number) => (typeof value === 'string' ? value.slice(0, max) : '');
 
-/** Orders waiting to be cooked. The till sends them, the kitchen marks them done, the till serves them. */
+/** Orders waiting to be cooked. The till sends them and the kitchen marks them done. */
 @ApiTags('kitchen')
 @Controller('kitchen-tickets')
 export class KitchenController {
@@ -76,46 +77,40 @@ export class KitchenController {
     });
   }
 
-  // Everything not served yet from the last day, oldest first.
-  @Allow('BRANCH', 'KITCHEN')
+  // Everything still to cook from the last day, plus what was just finished, oldest first.
+  @Allow('KITCHEN')
   @Get()
   findOpen(@CurrentUser() user: AuthUser) {
     return this.prisma.kitchenTicket.findMany({
       where: {
-        servedAt: null,
         createdAt: { gt: new Date(Date.now() - DAY_MS) },
-        // An admin's till has no branch, so its tickets show in every kitchen.
-        ...(user.branchId ? { OR: [{ branchId: user.branchId }, { branchId: null }] } : {}),
+        AND: [
+          { OR: [{ doneAt: null }, { doneAt: { gt: new Date(Date.now() - UNDO_MS) } }] },
+          // An admin's till has no branch, so its tickets show in every kitchen.
+          user.branchId ? { OR: [{ branchId: user.branchId }, { branchId: null }] } : {},
+        ],
       },
       orderBy: { createdAt: 'asc' },
     });
   }
 
-  // The kitchen says what is done (or takes it back); the till says what has been served.
-  @Allow('BRANCH', 'KITCHEN')
+  // Marks a ticket done, or takes it back.
+  @Allow('KITCHEN')
   @Patch(':id')
   @HttpCode(204)
   async update(
     @Param('id') id: string,
-    @Body() body: { done?: unknown; served?: unknown },
+    @Body() body: { done?: unknown },
     @CurrentUser() user: AuthUser,
   ) {
-    const done = typeof body?.done === 'boolean' ? body.done : undefined;
-    const served = body?.served === true;
-    if ((done === undefined) === !served) throw new BadRequestException('ไม่มีข้อมูลให้แก้');
-    if (done !== undefined && user.role === 'BRANCH') {
-      throw new ForbiddenException('เฉพาะครัวเท่านั้นที่กดเสร็จได้');
-    }
-    if (served && user.role === 'KITCHEN') {
-      throw new ForbiddenException('เฉพาะหน้าร้านเท่านั้นที่กดเสิร์ฟได้');
-    }
+    if (typeof body?.done !== 'boolean') throw new BadRequestException('ไม่มีข้อมูลให้แก้');
     const ticket = await this.prisma.kitchenTicket.findUnique({ where: { id } });
     if (!ticket || (user.branchId && ticket.branchId && ticket.branchId !== user.branchId)) {
       throw new NotFoundException('ไม่พบใบสั่ง');
     }
     await this.prisma.kitchenTicket.update({
       where: { id },
-      data: served ? { servedAt: new Date() } : { doneAt: done ? new Date() : null },
+      data: { doneAt: body.done ? new Date() : null },
     });
   }
 }

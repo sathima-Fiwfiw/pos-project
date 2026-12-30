@@ -73,7 +73,7 @@ export async function fetchTickets(): Promise<KitchenTicket[]> {
   return response.json();
 }
 
-export async function updateTicket(id: string, change: { done: boolean } | { served: true }) {
+export async function updateTicket(id: string, change: { done: boolean }) {
   const response = await authFetch(URL + "/" + encodeURIComponent(id), {
     method: "PATCH",
     headers: { "Content-Type": "application/json" },
