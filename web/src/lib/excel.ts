@@ -904,3 +904,84 @@ export function downloadRecipesTemplate() {
   XLSX.utils.book_append_sheet(wb, sheet, 'สูตรอาหาร');
   XLSX.writeFile(wb, 'template-recipes.xlsx');
 }
+
+// --- Goods received -------------------------------------------------------
+
+export interface ReceiptRow {
+  ingredientId: string;
+  name: string;
+  // In the ingredient's own unit.
+  quantity: number;
+  unit: string;
+  totalCost: number;
+}
+
+export function parseReceiptsSheet(
+  workbook: XLSX.WorkBook,
+  sheetName: string,
+  ingredients: { id: string; name: string; unit: string }[]
+): ParsedExcelRow<ReceiptRow>[] {
+  const matrix = XLSX.utils.sheet_to_json<unknown[]>(workbook.Sheets[sheetName], {
+    header: 1,
+    defval: '',
+    blankrows: true,
+  });
+  const headers = (matrix[0] ?? []).map((h) => toStringValue(h).replace(/\s/g, ''));
+  const column = (...names: string[]) => headers.findIndex((h) => names.includes(h));
+  const iName = column('วัตถุดิบ', 'ชื่อวัตถุดิบ');
+  const iQty = column('จำนวน');
+  const iUnit = column('หน่วย');
+  const iCost = column('ราคารวม', 'ราคารวม(บาท)');
+  if (iName < 0 || iQty < 0 || iCost < 0) return [];
+
+  const byName = new Map(ingredients.map((i) => [i.name.trim().toLowerCase(), i]));
+  return matrix.flatMap((row, r) => {
+    const name = toStringValue(row[iName]);
+    if (r === 0 || !name) return [];
+    const ingredient = byName.get(name.toLowerCase());
+    const typedUnit = iUnit >= 0 ? toStringValue(row[iUnit]) : '';
+    const unit = typedUnit ? normalizeUnit(typedUnit) : (ingredient?.unit ?? '');
+    const quantity = toNumberValue(row[iQty]);
+    const totalCost = toNumberValue(row[iCost]);
+
+    const errors: string[] = [];
+    if (!ingredient) errors.push('ไม่พบวัตถุดิบชื่อนี้');
+    else if (baseUnit(unit).unit !== baseUnit(ingredient.unit).unit) {
+      errors.push(`หน่วยต้องเป็น ${ingredient.unit}`);
+    }
+    if (!(quantity > 0)) errors.push('จำนวนต้องมากกว่า 0');
+    if (!(totalCost >= 0)) errors.push('ราคารวมไม่ถูกต้อง');
+
+    // A file in kg for a stock kept in g is converted; a legacy kg stock is left alone.
+    const factor = ingredient ? baseUnit(unit).factor / baseUnit(ingredient.unit).factor : 1;
+    return [
+      {
+        rowNumber: r + 1,
+        data: {
+          ingredientId: ingredient?.id ?? '',
+          name,
+          quantity: round6(quantity * factor),
+          unit: ingredient?.unit ?? unit,
+          totalCost,
+        },
+        error: errors.length > 0 ? errors.join(', ') : undefined,
+      },
+    ];
+  });
+}
+
+export function downloadReceiptsTemplate(ingredients: { name: string; unit: string }[]) {
+  const sample = ingredients.slice(0, 2).map((i) => ({
+    วัตถุดิบ: i.name,
+    จำนวน: 1,
+    หน่วย: i.unit,
+    ราคารวม: 100,
+  }));
+  const sheet = XLSX.utils.json_to_sheet(sample, {
+    header: ['วัตถุดิบ', 'จำนวน', 'หน่วย', 'ราคารวม'],
+  });
+  sheet['!cols'] = [{ wch: 30 }, { wch: 10 }, { wch: 10 }, { wch: 12 }];
+  const wb = XLSX.utils.book_new();
+  XLSX.utils.book_append_sheet(wb, sheet, 'รับของ');
+  XLSX.writeFile(wb, 'template-receive.xlsx');
+}

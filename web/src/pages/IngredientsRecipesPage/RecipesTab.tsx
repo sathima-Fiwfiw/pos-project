@@ -171,7 +171,7 @@ export function RecipesTab({
       <div className="recipes-toolbar">
         <button
           type="button"
-          className="btn btn--secondary"
+          className="btn btn--success"
           onClick={() => setImportOpen(true)}
         >
           <UploadIcon size={16} />

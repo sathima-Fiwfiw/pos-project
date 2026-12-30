@@ -7,7 +7,7 @@
     "dev": "vite",
     "build": "tsc -b && vite build",
     "lint": "eslint .",
-    "test": "node --experimental-strip-types --test tests/excel.test.mjs tests/profit.test.mjs",
+    "test": "node --experimental-strip-types --test tests/excel.test.mjs tests/bestSellers.test.mjs tests/profit.test.mjs",
     "preview": "vite preview"
   },
   "dependencies": {

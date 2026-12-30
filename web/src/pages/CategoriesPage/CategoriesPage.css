@@ -55,6 +55,11 @@
   outline: none;
 }
 
+/* The box already shows the focus ring. */
+.search-box__input:focus-visible {
+  outline: none;
+}
+
 .search-box__input::placeholder {
   color: var(--color-text-placeholder);
 }

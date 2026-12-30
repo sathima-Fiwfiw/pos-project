@@ -61,14 +61,32 @@ export class RecipesService {
   }
 
   async replaceRecipe(productId: string, items: RecipeItemInput[]) {
+    // An empty list clears the recipe on purpose; a missing one must not.
+    if (
+      !Array.isArray(items) ||
+      !items.every((item) => typeof item?.ingredientId === 'string' && item.ingredientId)
+    ) {
+      throw new BadRequestException('รายการวัตถุดิบในสูตรไม่ถูกต้อง');
+    }
+
     const product = await this.prisma.product.findUnique({
       where: { id: productId },
     });
     if (!product) throw new NotFoundException('ไม่พบเมนูสินค้า');
 
-    const cleanItems = (items ?? []).filter(
-      (item) => item.ingredientId && item.quantity >= 0,
+    const cleanItems = items.filter(
+      (item) => Number.isFinite(item.quantity) && item.quantity >= 0,
     );
+
+    const ids = cleanItems.map((item) => item.ingredientId);
+    const known = await this.prisma.ingredient.findMany({
+      where: { id: { in: ids } },
+      select: { id: true },
+    });
+    // Also catches the same ingredient listed twice.
+    if (known.length !== ids.length) {
+      throw new BadRequestException('มีวัตถุดิบที่ไม่พบหรือซ้ำกันในสูตร');
+    }
 
     await this.prisma.$transaction([
       this.prisma.recipeItem.deleteMany({ where: { productId } }),

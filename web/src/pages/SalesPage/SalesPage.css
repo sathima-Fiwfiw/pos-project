@@ -297,6 +297,16 @@
   }
 }
 
+.sales-views {
+  display: flex;
+  gap: 8px;
+}
+
+.sales-views .btn:disabled {
+  opacity: 0.5;
+  cursor: not-allowed;
+}
+
 .profit-card {
   padding: 16px;
   display: flex;
