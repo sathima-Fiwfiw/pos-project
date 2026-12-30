@@ -157,7 +157,7 @@ function Register({ session }: { session: BranchSession }) {
     const timer = setTimeout(() => setPaidNotice(null), 8000);
     return () => clearTimeout(timer);
   }, [paidNotice]);
-  // The table just sent to the kitchen, confirmed briefly over the table view.
+  // The table just sent to the kitchen, confirmed briefly on screen.
   const [sentTable, setSentTable] = useState("");
   useEffect(() => {
     if (!sentTable) return;
@@ -399,10 +399,8 @@ function Register({ session }: { session: BranchSession }) {
     setOrdering(false);
     sendToKitchen(table, items).catch(() => setError("ส่งรายการเข้าครัวไม่สำเร็จ"));
     setBook(markOrdered);
-    // Takeaway is usually paid right away, so it stays on the menu.
-    if (table === "กลับบ้าน") return;
-    setSentTable(table);
-    go("tables");
+    // Stays on the menu; the notice says the order went through.
+    if (table !== "กลับบ้าน") setSentTable(table);
   }
   // Saving and uploading follow from the state, and the server returns the stock.
   function voidBill(id: string, reason: string) {
@@ -827,7 +825,7 @@ function Register({ session }: { session: BranchSession }) {
               left: 0,
               right: 0,
               alignItems: "center",
-              // Taps go through to the tables underneath.
+              // Taps go through to the screen underneath.
               pointerEvents: "none",
             }}
           >
