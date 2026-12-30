@@ -59,3 +59,15 @@ test("an on-screen keyboard in the browser does not remove the docked bill", () 
   assert.equal(workspace(1180, stableHeight(420, 820)).docked, true);
   assert.equal(stableHeight(820), 820);
 });
+
+test("large menu cards give bigger pictures and still fit", () => {
+  const usual = menuGrid(730);
+  const large = menuGrid(730, 1, true);
+  assert.equal(usual.columns, 3);
+  assert.equal(large.columns, 2);
+  assert.ok(large.imageHeight >= usual.imageHeight * 1.5);
+  for (let w = 280; w <= 2048; w += 3) {
+    const { columns, tile, gap, padding } = menuGrid(w, 1, true);
+    assert.ok(columns >= 1 && tile * columns + gap * (columns - 1) + padding * 2 <= w);
+  }
+});

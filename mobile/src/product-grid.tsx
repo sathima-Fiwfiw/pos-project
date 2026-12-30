@@ -1,4 +1,5 @@
-import { useRef, useState, type ComponentRef } from "react";
+import { useEffect, useRef, useState, type ComponentRef } from "react";
+import AsyncStorage from "@react-native-async-storage/async-storage";
 import {
   ActivityIndicator,
   FlatList,
@@ -12,6 +13,8 @@ import {
   PackageX,
   Plus,
   Search,
+  ZoomIn,
+  ZoomOut,
   SearchX,
   X,
 } from "lucide-react-native";
@@ -46,7 +49,20 @@ type Props = {
 export default function ProductGrid(p: Props) {
   const c = useTheme();
   const { menuWidth, fontScale, height } = useWorkspace();
-  const grid = menuGrid(menuWidth, fontScale);
+  // Picture size is remembered on this device.
+  const [large, setLarge] = useState(false);
+  useEffect(() => {
+    AsyncStorage.getItem("pos.menu.large")
+      .then((saved) => setLarge(saved === "1"))
+      .catch(() => {});
+  }, []);
+  const resize = () => {
+    setLarge(!large);
+    AsyncStorage.setItem("pos.menu.large", large ? "0" : "1").catch(() => {});
+    top();
+  };
+  const sizeLabel = large ? "รูปเล็ก" : "รูปใหญ่";
+  const grid = menuGrid(menuWidth, fontScale, large);
   const { padding, gap, columns } = grid;
   const compact = menuWidth < 530 * fontScale;
   const short = height < 500;
@@ -175,6 +191,26 @@ export default function ProductGrid(p: Props) {
               </Btn>
             )}
           </View>
+          <Btn
+            label={sizeLabel}
+            style={{
+              gap: spacing.xs,
+              paddingHorizontal: compact ? spacing.sm : spacing.md,
+              minHeight: touch.minSize + 2,
+            }}
+            on={resize}
+          >
+            {large ? (
+              <ZoomOut size={18} color={c.muted} />
+            ) : (
+              <ZoomIn size={18} color={c.muted} />
+            )}
+            {counts && (
+              <T b size={typeSize.label}>
+                {sizeLabel}
+              </T>
+            )}
+          </Btn>
           <Btn
             active={marking}
             disabled={p.loading}
@@ -461,7 +497,10 @@ function ProductTile({
               iconId={line.iconId}
               imageUrl={line.imageUrl}
               fill
-              size={Math.min(120, grid.imageHeight - spacing.lg)}
+              size={Math.min(
+                grid.imageHeight > 180 ? 190 : 120,
+                grid.imageHeight - spacing.lg,
+              )}
             />
           </View>
           {sold && (
