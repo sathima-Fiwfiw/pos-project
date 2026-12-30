@@ -3,6 +3,7 @@ import PaymentNotice, { type PaymentResult } from "../payment-notice";
 import { radii, spacing, touch } from "../theme/tokens";
 import SideBar from "../SideBar";
 import { CloseShopDialog, ShopClosed } from "../ShopClosed";
+import { SalesHistory } from "../SalesHistory";
 import { salesKey, allowed, toBranchSession } from "../access";
 import { Login, SignOutDialog } from "../Login";
 import { KitchenScreen } from "../KitchenScreen";
@@ -33,6 +34,7 @@ import {
   updateBill,
   openBillKeys,
   billIdFor,
+  voidSale,
   type Book,
 } from "../bills";
 import { Btn, T, Theme, light, night, row, useWorkspace } from "../ui";
@@ -111,6 +113,7 @@ function saveStore(key: string, book: Book, sales: Order[]) {
 function Register({ session }: { session: BranchSession }) {
   const key = salesKey;
   const [signingOut, setSigningOut] = useState(false);
+  const [history, setHistory] = useState(false);
   const [dark, toggle] = useState(false);
   const c = dark ? night : light;
   const [time, tick] = useState(new Date());
@@ -401,6 +404,14 @@ function Register({ session }: { session: BranchSession }) {
     setSentTable(table);
     go("tables");
   }
+  // Saving and uploading follow from the state, and the server returns the stock.
+  function voidBill(id: string, reason: string) {
+    if (!allowed(session, "pos.void")) return;
+    const by = session.user.name;
+    const next = voidSale(orders, book, id, { time: Date.now(), reason, by });
+    setOrders(next.orders);
+    setBook(next.book);
+  }
   function pay(choice?: Choice) {
     if (!allowed(session, "pos.checkout")) {
       setError("ไม่มีสิทธิ์ชำระเงิน");
@@ -613,6 +624,9 @@ function Register({ session }: { session: BranchSession }) {
             onTheme={() => toggle(!dark)}
             initials={session.user.name.slice(0, 2)}
             onSignOut={() => setSigningOut(true)}
+            onHistory={() => {
+              if (ready) setHistory(true);
+            }}
             storeName={activeStore?.name}
             onCloseShop={() => {
               if (ready) setClosing(true);
@@ -787,6 +801,15 @@ function Register({ session }: { session: BranchSession }) {
             )}
             confirm={() => setShopClosed(true)}
             close={() => setClosing(false)}
+          />
+        )}
+        {history && (
+          <SalesHistory
+            orders={orders}
+            book={book}
+            canVoid={allowed(session, "pos.void")}
+            onVoid={voidBill}
+            close={() => setHistory(false)}
           />
         )}
         {signingOut && (
