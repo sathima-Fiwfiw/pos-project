@@ -37,6 +37,7 @@ import { Btn, T, orange, regular, row, useTheme, useWorkspace } from "./ui";
 type Props = {
   catalog: Line[];
   categories: string[];
+  categoryColors?: string[];
   categoryOf: (productId: number) => number;
   items: Line[];
   soldOut: number[];
@@ -256,6 +257,7 @@ export default function ProductGrid(p: Props) {
         >
           {filters.map((filter, i) => {
             const selected = filter === current;
+            const tint = p.categoryColors?.[filter.members[0]];
             return (
               <Btn
                 key={filter.label}
@@ -273,6 +275,18 @@ export default function ProductGrid(p: Props) {
                   top();
                 }}
               >
+                {!!tint && (
+                  <View
+                    style={{
+                      width: spacing.md,
+                      height: spacing.md,
+                      borderRadius: radii.pill,
+                      backgroundColor: tint,
+                      borderWidth: selected ? 2 : 0,
+                      borderColor: colors.surface,
+                    }}
+                  />
+                )}
                 <T
                   b
                   size={typeSize.label}

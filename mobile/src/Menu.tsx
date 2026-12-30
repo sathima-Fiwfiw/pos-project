@@ -40,6 +40,7 @@ type Props = {
   menuItems?: Line[];
   menuCategories?: string[];
   categoryOfId?: Record<number, number>;
+  categoryColors?: string[];
   sourceStatus?: "loading" | "live" | "offline";
 };
 
@@ -116,6 +117,7 @@ export default function Menu(p: Props) {
           <ProductGrid
             catalog={p.menuItems ?? catalog}
             categories={p.menuCategories ?? categories}
+            categoryColors={p.categoryColors}
             categoryOf={(id) =>
               p.categoryOfId ? p.categoryOfId[id] : categoryOf(id)
             }

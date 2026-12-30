@@ -2,7 +2,9 @@ import assert from 'node:assert/strict';
 import test from 'node:test';
 import * as XLSX from 'xlsx';
 import {
+  formatAmount,
   formatUnitCost,
+  switchUnit,
   parseIngredientsSheet,
   parseProductsSheet,
   parseRecipesSheet,
@@ -180,4 +182,31 @@ test('formatUnitCost keeps 4 decimals for sub-baht positive costs and 2 decimals
   assert.equal(formatUnitCost(0.055), '฿0.0550');
   assert.equal(formatUnitCost(0.0028), '฿0.0028');
   assert.equal(formatUnitCost(12.5), '฿12.50');
+});
+
+test('kg and L in files are stored as g and ml', () => {
+  const wb = makeWorkbook({
+    ราคา: [
+      ['ชื่อวัตถุดิบ', 'หน่วย', 'ต้นทุน/หน่วย', 'คงเหลือ'],
+      ['หมูแดง', 'กิโลกรัม', 150, 2.5],
+      ['น้ำซุป', 'L', 12, 3],
+    ],
+    สูตร: [
+      ['ชื่อเมนู', 'ชื่อวัตถุดิบ', 'ปริมาณ', 'หน่วย'],
+      ['บะหมี่หมูแดง', 'หมูแดง', 0.08, 'kg'],
+    ],
+  });
+  const [pork, soup] = parseIngredientsSheet(wb, 'ราคา').map((row) => row.data);
+  assert.deepEqual([pork.unit, pork.unitCost, pork.stockQty], ['g', 0.15, 2500]);
+  assert.deepEqual([soup.unit, soup.unitCost, soup.stockQty], ['ml', 0.012, 3000]);
+  const [recipe] = parseRecipesSheet(wb, 'สูตร').map((row) => row.data);
+  assert.deepEqual(recipe.ingredients, [{ name: 'หมูแดง', quantity: 80, unit: 'g' }]);
+});
+
+test('switching unit keeps the same quantity, and large stock reads in kg', () => {
+  assert.equal(switchUnit('2500', 'g', 'kg', 'amount'), '2.5');
+  assert.equal(switchUnit('0.15', 'g', 'kg', 'cost'), '150');
+  assert.equal(switchUnit('5', 'g', 'ฟอง', 'amount'), '5');
+  assert.equal(formatAmount(2500, 'g'), '2.5 kg');
+  assert.equal(formatAmount(800, 'ml'), '800 ml');
 });

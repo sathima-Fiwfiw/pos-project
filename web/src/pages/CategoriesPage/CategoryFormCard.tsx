@@ -113,6 +113,16 @@ export function CategoryFormCard({
                     />
                   );
                 })}
+                <input
+                  type="color"
+                  className="swatch-custom"
+                  aria-label="เลือกสีเอง"
+                  title="เลือกสีเอง"
+                  value={values.badgeColor.toLowerCase()}
+                  onChange={(e) =>
+                    onChange({ badgeColor: e.target.value.toUpperCase() })
+                  }
+                />
               </div>
             </div>
 

@@ -5,24 +5,35 @@ import {
   type ExcelColumn,
 } from '../../components/ExcelImportModal/ExcelImportModal';
 import {
+  baseUnit,
   downloadIngredientsTemplate,
+  formatAmount,
   formatUnitCost,
   parseIngredientsSheet,
   pickDefaultIngredientSheet,
+  switchUnit,
+  toBaseAmount,
+  toBaseCost,
   type ImportedIngredientRow,
 } from '../../lib/excel';
 import type { Ingredient, MenuRecipe } from '../../types/recipe';
+import { ReceiveModal } from './ReceiveModal';
 
 interface IngredientsTabProps {
   ingredients: Ingredient[];
   recipes: MenuRecipe[];
   onSaveIngredient: (ingredient: Ingredient, isNew: boolean) => Promise<void>;
   onDeleteIngredient: (ingredient: Ingredient) => Promise<void>;
+  onReceiveIngredient: (
+    ingredient: Ingredient,
+    quantity: number,
+    totalCost: number
+  ) => Promise<void>;
   onImportIngredients: (items: ImportedIngredientRow[]) => Promise<void>;
   onRefresh: () => void;
 }
 
-const UNIT_OPTIONS = ['g', 'ml', 'ชุด', 'ฟอง', 'ชิ้น', 'kg', 'L'];
+const UNIT_OPTIONS = ['g', 'kg', 'ml', 'L', 'ชุด', 'ฟอง', 'ชิ้น'];
 
 const INGREDIENT_EXCEL_COLUMNS: ExcelColumn<ImportedIngredientRow>[] = [
   { key: 'name', label: 'ชื่อวัตถุดิบ', render: (r) => r.name || '—' },
@@ -38,7 +49,7 @@ const INGREDIENT_EXCEL_COLUMNS: ExcelColumn<ImportedIngredientRow>[] = [
     label: 'คงเหลือ',
     align: 'right',
     render: (r) =>
-      r.stockQty !== undefined ? r.stockQty.toLocaleString() : 'คงเดิม',
+      r.stockQty !== undefined ? formatAmount(r.stockQty, r.unit) : 'คงเดิม',
   },
 ];
 
@@ -47,11 +58,13 @@ export function IngredientsTab({
   recipes,
   onSaveIngredient,
   onDeleteIngredient,
+  onReceiveIngredient,
   onImportIngredients,
   onRefresh,
 }: IngredientsTabProps) {
   const [searchQuery, setSearchQuery] = useState('');
   const [importOpen, setImportOpen] = useState(false);
+  const [receiveTarget, setReceiveTarget] = useState<Ingredient | null>(null);
   const [deleteTarget, setDeleteTarget] = useState<Ingredient | null>(null);
   const [drawerOpen, setDrawerOpen] = useState(false);
   const [mode, setMode] = useState<'edit' | 'create'>('edit');
@@ -144,9 +157,9 @@ export function IngredientsTab({
     const payload: Ingredient = {
       id: mode === 'edit' && selectedId ? selectedId : `ing-${Date.now()}`,
       name: trimmed,
-      unit,
-      unitCost: parsedCost,
-      stockQty: parsedStock,
+      unit: baseUnit(unit).unit,
+      unitCost: toBaseCost(parsedCost, unit),
+      stockQty: toBaseAmount(parsedStock, unit),
       isActive: true,
     };
 
@@ -248,10 +261,7 @@ export function IngredientsTab({
                         </span>
                       ) : (
                         <span className="product-count">
-                          {ing.stockQty.toLocaleString(undefined, {
-                            maximumFractionDigits: 2,
-                          })}{' '}
-                          {ing.unit}
+                          {formatAmount(ing.stockQty, ing.unit)}
                         </span>
                       )}
                     </td>
@@ -265,6 +275,13 @@ export function IngredientsTab({
                       onClick={(e) => e.stopPropagation()}
                     >
                       <div className="cell-actions">
+                        <button
+                          type="button"
+                          className="action-btn action-btn--edit"
+                          onClick={() => setReceiveTarget(ing)}
+                        >
+                          รับของ
+                        </button>
                         <button
                           type="button"
                           className="action-btn action-btn--edit"
@@ -344,7 +361,12 @@ export function IngredientsTab({
                       id="ing-unit"
                       className="form-field__input"
                       value={unit}
-                      onChange={(e) => setUnit(e.target.value)}
+                      onChange={(e) => {
+                        const next = e.target.value;
+                        setUnitCost(switchUnit(unitCost, unit, next, 'cost'));
+                        setStockQty(switchUnit(stockQty, unit, next, 'amount'));
+                        setUnit(next);
+                      }}
                     >
                       {!UNIT_OPTIONS.includes(unit) && unit && (
                         <option value={unit}>{unit}</option>
@@ -359,12 +381,12 @@ export function IngredientsTab({
 
                   <div className="form-field">
                     <label htmlFor="ing-cost" className="form-field__label">
-                      ต้นทุน / หน่วย (บาท)
+                      ต้นทุน / {unit} (บาท)
                     </label>
                     <input
                       id="ing-cost"
                       type="number"
-                      step="0.0001"
+                      step="any"
                       min="0"
                       className="form-field__input"
                       value={unitCost}
@@ -380,11 +402,18 @@ export function IngredientsTab({
                   <input
                     id="ing-stock"
                     type="number"
+                    step="any"
                     min="0"
                     className="form-field__input"
                     value={stockQty}
                     onChange={(e) => setStockQty(e.target.value)}
                   />
+                  {baseUnit(unit).factor > 1 && (
+                    <p className="form-field__hint">
+                      ระบบเก็บเป็น {baseUnit(unit).unit} (1 {unit} ={' '}
+                      {baseUnit(unit).factor.toLocaleString()} {baseUnit(unit).unit})
+                    </p>
+                  )}
                 </div>
 
                 {error && (
@@ -460,6 +489,15 @@ export function IngredientsTab({
             </div>
           </div>
         </div>
+      )}
+      {receiveTarget && (
+        <ReceiveModal
+          ingredient={receiveTarget}
+          onReceive={(quantity, totalCost) =>
+            onReceiveIngredient(receiveTarget, quantity, totalCost)
+          }
+          onClose={() => setReceiveTarget(null)}
+        />
       )}
       <ExcelImportModal
         isOpen={importOpen}

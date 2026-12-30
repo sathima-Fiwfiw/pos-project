@@ -1,5 +1,6 @@
 import { ActivityIndicator, ScrollView, View } from "react-native";
 import {
+  DoorClosed,
   Moon,
   RefreshCw,
   Soup,
@@ -25,6 +26,7 @@ type Props = {
   status: "loading" | "live" | "offline";
   pending: boolean;
   storeName?: string;
+  onCloseShop: () => void;
 };
 
 const icon = { width: touch.minSize, paddingHorizontal: 0 };
@@ -152,6 +154,9 @@ export default function SideBar(p: Props) {
         >
           {p.status !== "live" || p.pending ? connection : !small && brand}
           {tabs}
+          <Btn plain label="ปิดร้าน" style={icon} on={p.onCloseShop}>
+            <DoorClosed color={colors.surface} size={20} />
+          </Btn>
           {tools}
         </View>
       ) : (
@@ -188,6 +193,22 @@ export default function SideBar(p: Props) {
             />
             {tabs}
             <View style={{ flexGrow: 1 }} />
+            <Btn
+              plain
+              label="ปิดร้าน"
+              style={{
+                flexDirection: "column",
+                width: rail - spacing.lg,
+                paddingHorizontal: 0,
+                gap: spacing.xs,
+              }}
+              on={p.onCloseShop}
+            >
+              <DoorClosed color={colors.surface} size={20} />
+              <T b center size={typeSize.caption} color={colors.surface}>
+                ปิดร้าน
+              </T>
+            </Btn>
             {!short && (
               <T b numeric size={typeSize.label} color={colors.textOnDarkMuted}>
                 {p.time.toLocaleTimeString("en-GB", {

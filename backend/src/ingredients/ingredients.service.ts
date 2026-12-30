@@ -141,6 +141,37 @@ export class IngredientsService {
     return this.findAll();
   }
 
+  /** Goods received: add the quantity and re-average the cost per unit over all stock on hand. */
+  async receive(id: string, input: { quantity?: number; totalCost?: number }) {
+    const quantity = input?.quantity;
+    const totalCost = input?.totalCost;
+    if (typeof quantity !== 'number' || !Number.isFinite(quantity) || quantity <= 0) {
+      throw new BadRequestException('จำนวนที่รับต้องมากกว่า 0');
+    }
+    if (typeof totalCost !== 'number' || !Number.isFinite(totalCost) || totalCost < 0) {
+      throw new BadRequestException('ราคารวมต้องไม่ติดลบ');
+    }
+
+    // Same lock as sale uploads, so a sale cannot overwrite the received stock.
+    await this.prisma.$transaction(async (tx) => {
+      await tx.$executeRaw`SELECT pg_advisory_xact_lock(hashtext('pos-stock'))`;
+      const current = await tx.ingredient.findUnique({ where: { id } });
+      if (!current) throw new NotFoundException('ไม่พบวัตถุดิบ');
+
+      const stockQty = current.stockQty + quantity;
+      const unitCost = (current.stockQty * current.unitCost + totalCost) / stockQty;
+      await tx.ingredient.update({
+        where: { id },
+        data: {
+          stockQty: Math.round(stockQty * 1e6) / 1e6,
+          unitCost: Math.round(unitCost * 1e6) / 1e6,
+        },
+      });
+    });
+
+    return this.findAll();
+  }
+
   async remove(id: string) {
     const current = await this.prisma.ingredient.findUnique({ where: { id } });
     if (!current) throw new NotFoundException('ไม่พบวัตถุดิบ');

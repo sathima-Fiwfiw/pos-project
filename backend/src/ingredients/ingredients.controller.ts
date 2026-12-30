@@ -20,6 +20,11 @@ export class IngredientsController {
     return this.ingredientsService.importBulk(body?.items ?? []);
   }
 
+  @Post(':id/receive')
+  receive(@Param('id') id: string, @Body() body: { quantity: number; totalCost: number }) {
+    return this.ingredientsService.receive(id, body);
+  }
+
   @Post()
   create(@Body() body: SaveIngredientInput) {
     return this.ingredientsService.create(body);

@@ -99,6 +99,46 @@ function normalizeUnit(raw: string): string {
   return t;
 }
 
+// Stock, cost and recipes are stored in the smallest unit; kg and L exist only on screen and in files.
+const LARGE_UNITS: Record<string, { unit: string; factor: number }> = {
+  kg: { unit: 'g', factor: 1000 },
+  L: { unit: 'ml', factor: 1000 },
+};
+
+const round6 = (value: number) => Math.round(value * 1e6) / 1e6;
+
+export function baseUnit(unit: string): { unit: string; factor: number } {
+  return LARGE_UNITS[unit] ?? { unit, factor: 1 };
+}
+
+export function toBaseAmount(amount: number, unit: string): number {
+  return round6(amount * baseUnit(unit).factor);
+}
+
+export function toBaseCost(cost: number, unit: string): number {
+  return round6(cost / baseUnit(unit).factor);
+}
+
+// Re-express a typed amount or cost when the unit changes within weight or volume.
+export function switchUnit(
+  value: string,
+  from: string,
+  to: string,
+  kind: 'amount' | 'cost'
+): string {
+  const number = Number.parseFloat(value);
+  if (Number.isNaN(number) || baseUnit(from).unit !== baseUnit(to).unit) return value;
+  const ratio = baseUnit(from).factor / baseUnit(to).factor;
+  return String(round6(kind === 'amount' ? number * ratio : number / ratio));
+}
+
+export function formatAmount(amount: number, unit: string): string {
+  const large = Object.entries(LARGE_UNITS).find(([, base]) => base.unit === unit);
+  const [shown, label] =
+    large && amount >= large[1].factor ? [amount / large[1].factor, large[0]] : [amount, unit];
+  return `${shown.toLocaleString(undefined, { maximumFractionDigits: 3 })} ${label}`;
+}
+
 function matchColumnIndex(
   headers: string[],
   exactAliases: string[],
@@ -538,14 +578,16 @@ export function parseIngredientsSheet(
       errors.push('สต็อกไม่ถูกต้อง');
     }
 
+    const unit = normalizeUnit(rawUnit);
     collected.push({
       rowNumber: r + 1,
       name: rawName,
-      unit: normalizeUnit(rawUnit),
-      unitCost: Number.isNaN(unitCost)
-        ? 0
-        : Math.round(unitCost * 10000) / 10000,
-      stockQty: hasStock && !Number.isNaN(stockQty) ? stockQty : undefined,
+      unit: baseUnit(unit).unit,
+      unitCost: Number.isNaN(unitCost) ? 0 : toBaseCost(unitCost, unit),
+      stockQty:
+        hasStock && stockQty !== undefined && !Number.isNaN(stockQty)
+          ? toBaseAmount(stockQty, unit)
+          : undefined,
       error: errors.length > 0 ? errors.join(', ') : undefined,
     });
   }
@@ -679,15 +721,19 @@ export function parseRecipesSheet(
       const unit = idxSingleUnit >= 0 ? normalizeUnit(toStringValue(row[idxSingleUnit])) : undefined;
       if (!ingName || Number.isNaN(qty) || qty <= 0) continue;
 
+      const line = unit
+        ? { name: ingName, quantity: toBaseAmount(qty, unit), unit: baseUnit(unit).unit }
+        : { name: ingName, quantity: qty, unit };
+
       const key = productName.toLowerCase();
       const existing = grouped.get(key);
       if (existing) {
-        existing.ingredients.push({ name: ingName, quantity: qty, unit });
+        existing.ingredients.push(line);
       } else {
         grouped.set(key, {
           rowNumber: r + 1,
           productName,
-          ingredients: [{ name: ingName, quantity: qty, unit }],
+          ingredients: [line],
         });
       }
     }
@@ -735,10 +781,11 @@ export function parseRecipesSheet(
       const qty = toNumberValue(row[slot.qtyCol]);
       if (!ingName || Number.isNaN(qty) || qty <= 0) continue;
       const rawUnit = slot.unitCol >= 0 ? toStringValue(row[slot.unitCol]) : '';
+      const unit = rawUnit ? normalizeUnit(rawUnit) : undefined;
       ingredients.push({
         name: ingName,
-        quantity: Math.round(qty * 10000) / 10000,
-        unit: rawUnit ? normalizeUnit(rawUnit) : undefined,
+        quantity: toBaseAmount(qty, unit ?? ''),
+        unit: unit && baseUnit(unit).unit,
       });
     }
 

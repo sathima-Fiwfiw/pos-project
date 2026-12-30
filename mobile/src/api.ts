@@ -32,6 +32,8 @@ type ApiProduct = {
 
 export type LiveCatalog = {
   categories: string[];
+  // Web colour of each entry in categories, same order.
+  categoryColors?: string[];
   items: Line[];
   categoryOfId: Record<number, number>;
   soldOutIds: number[];
@@ -139,6 +141,9 @@ export async function fetchLiveCatalog(): Promise<LiveCatalog> {
       : [...new Set(rawProducts.map((p) => p.category).filter(Boolean))];
 
   const categories = ["ทั้งหมด", ...categoryNames];
+  const categoryColors = categories.map(
+    (name) => visibleCategories.find((c) => c.name === name)?.badgeColor ?? "",
+  );
   const catIndexByName = new Map<string, number>();
   categoryNames.forEach((name, idx) => catIndexByName.set(name, idx + 1));
 
@@ -188,6 +193,7 @@ export async function fetchLiveCatalog(): Promise<LiveCatalog> {
 
   return {
     categories,
+    categoryColors,
     items,
     categoryOfId,
     soldOutIds,

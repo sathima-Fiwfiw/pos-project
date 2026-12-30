@@ -266,6 +266,21 @@ describe('POS API (e2e)', () => {
     });
   });
 
+  it('POST /ingredients/:id/receive adds stock and averages the cost', async () => {
+    await http().post('/ingredients/i1/receive').send({ quantity: 0, totalCost: 10 }).expect(400);
+    await http().post('/ingredients/i1/receive').send({ quantity: 10 }).expect(400);
+    await http().post('/ingredients/missing/receive').send({ quantity: 1, totalCost: 1 }).expect(404);
+    expect(prisma.ingredient.update).not.toHaveBeenCalled();
+
+    // 1,000 g at 0.15 in stock, then 1,000 g bought for 180 baht
+    prisma.ingredient.findUnique.mockResolvedValueOnce({ id: 'i1', stockQty: 1000, unitCost: 0.15 });
+    await http().post('/ingredients/i1/receive').send({ quantity: 1000, totalCost: 180 }).expect(201);
+    expect(prisma.ingredient.update).toHaveBeenCalledWith({
+      where: { id: 'i1' },
+      data: { stockQty: 2000, unitCost: 0.165 },
+    });
+  });
+
   it('DELETE /ingredients/:id removes ingredient and returns 404 when missing', async () => {
     await http().delete('/ingredients/missing').expect(404);
     expect(prisma.ingredient.delete).not.toHaveBeenCalled();

@@ -18,6 +18,7 @@ import {
   daySales,
   canChange,
   toggleSoldOut,
+  openBillKeys,
 } from "../src/bills.ts";
 
 const line = (productId, qty, note = "") => ({
@@ -513,4 +514,16 @@ test("paying a joined bill in full frees both tables", async () => {
 test("an empty joined bill is not moved, so it can always be separated", () => {
   const joined = mergeTables(book("1", {}), ["1", "2"]);
   assert.equal(moveTable(joined, "1", "3"), joined);
+});
+
+test("only bills with items block closing the shop", () => {
+  const book = {
+    table: "1",
+    bills: {
+      1: { items: [{ name: "x", price: 10, qty: 1 }], discount: 0 },
+      "2+3": { items: [], discount: 0, parts: { 2: [], 3: [] } },
+    },
+  };
+  assert.deepEqual(openBillKeys(book), ["1"]);
+  assert.deepEqual(openBillKeys({ table: "", bills: {} }), []);
 });

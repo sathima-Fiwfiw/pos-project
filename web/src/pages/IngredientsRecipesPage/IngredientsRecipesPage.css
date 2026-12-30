@@ -631,3 +631,8 @@
     padding-bottom: 0;
   }
 }
+
+.form-field__hint {
+  font-size: var(--text-sm);
+  color: var(--color-text-muted);
+}

@@ -99,6 +99,19 @@ export function IngredientsRecipesPage({
     );
   };
 
+  const handleReceiveIngredient = async (
+    ingredient: Ingredient,
+    quantity: number,
+    totalCost: number
+  ) => {
+    const updated = await api.post<Ingredient[]>(
+      `/ingredients/${ingredient.id}/receive`,
+      { quantity, totalCost }
+    );
+    setIngredients(updated);
+    showToast(`รับ "${ingredient.name}" เข้าสต็อกแล้ว`);
+  };
+
   const handleDeleteIngredient = async (ingredient: Ingredient) => {
     try {
       const updated = await api.delete<Ingredient[]>(
@@ -210,6 +223,7 @@ export function IngredientsRecipesPage({
           ingredients={ingredients}
           recipes={recipes}
           onSaveIngredient={handleSaveIngredient}
+          onReceiveIngredient={handleReceiveIngredient}
           onDeleteIngredient={handleDeleteIngredient}
           onImportIngredients={handleImportIngredients}
           onRefresh={() => void fetchAll()}

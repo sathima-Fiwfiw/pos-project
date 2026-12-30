@@ -2,6 +2,7 @@ import { Entrance } from "../Motion";
 import PaymentNotice, { type PaymentResult } from "../payment-notice";
 import { radii, spacing, touch } from "../theme/tokens";
 import SideBar from "../SideBar";
+import { CloseShopDialog, ShopClosed } from "../ShopClosed";
 import { demo, readSession, salesKey, allowed } from "../access";
 import type { BranchSession } from "../types/pos";
 import { useState, useEffect, useRef, useCallback } from "react";
@@ -25,6 +26,7 @@ import {
   unmergeTables,
   settleItems,
   updateBill,
+  openBillKeys,
   type Book,
 } from "../bills";
 import { Btn, T, Theme, light, night, row, useWorkspace } from "../ui";
@@ -142,10 +144,13 @@ function Register({ session }: { session: BranchSession | null }) {
   const items = book.bills[table]?.items ?? [];
   const discount = book.bills[table]?.discount ?? 0;
   const soldKey = key + ".soldout";
+  const closedKey = key + ".closed";
+  const [closed, setClosed] = useState(false);
+  const [closing, setClosing] = useState(false);
   const catalogKey = key + ".catalog." + API_BASE;
   const pendingKey = catalogKey + ".availability";
   const pendingAvailability = useRef<Record<string, boolean>>({});
-  const loadingCatalog = useRef(false);
+  const catalogQueue = useRef(Promise.resolve());
   const [availabilityPending, setAvailabilityPending] = useState(false);
   const [soldOut, setSoldOut] = useState<number[]>([]);
   // What stays on the table once the bill on the checkout screen is paid.
@@ -205,15 +210,30 @@ function Register({ session }: { session: BranchSession | null }) {
   const [catalogStatus, setCatalogStatus] = useState<
     "loading" | "live" | "offline"
   >("loading");
-  const loadCatalog = useCallback(async () => {
-    if (loadingCatalog.current) return;
-    loadingCatalog.current = true;
+  // The saved catalog is what a restart shows, so a sold-out change goes into it too.
+  const keepAvailability = useCallback(
+    async (remoteId: string, available: boolean) => {
+      const raw = await AsyncStorage.getItem(catalogKey);
+      if (!raw) return;
+      const saved: LiveCatalog = JSON.parse(raw);
+      const item = saved.items.find((line) => line.remoteId === remoteId);
+      if (!item) return;
+      saved.soldOutIds = saved.soldOutIds.filter((id) => id !== item.productId);
+      if (!available) saved.soldOutIds.push(item.productId);
+      await AsyncStorage.setItem(catalogKey, JSON.stringify(saved));
+      setLiveCatalog(saved);
+    },
+    [catalogKey],
+  );
+  // pull replaces tables, menu and prices; without it only local sold-out changes are sent.
+  const syncCatalog = useCallback(async (pull: boolean) => {
     try {
       for (const [id, available] of Object.entries(
         pendingAvailability.current,
       )) {
         try {
           await setProductAvailability(id, available);
+          await keepAvailability(id, available);
           if (pendingAvailability.current[id] === available) {
             delete pendingAvailability.current[id];
             await AsyncStorage.setItem(
@@ -225,6 +245,7 @@ function Register({ session }: { session: BranchSession | null }) {
           // Keep the local choice until the server acknowledges it.
         }
       }
+      if (!pull) return;
       const [next, storesData] = await Promise.all([
         fetchLiveCatalog(),
         fetchLiveStores().catch(() => null),
@@ -243,15 +264,27 @@ function Register({ session }: { session: BranchSession | null }) {
       setAvailabilityPending(
         Object.keys(pendingAvailability.current).length > 0,
       );
-      loadingCatalog.current = false;
     }
-  }, [catalogKey, pendingKey, setSoldOut, storesKey]);
+  }, [catalogKey, keepAvailability, pendingKey, setSoldOut, storesKey]);
+  // One at a time, so opening the shop is never dropped behind a retry.
+  const loadCatalog = useCallback(
+    (pull = true) => {
+      catalogQueue.current = catalogQueue.current.then(() => syncCatalog(pull));
+      return catalogQueue.current;
+    },
+    [syncCatalog],
+  );
   async function reload() {
     if (refreshing) return;
     refresh(true);
     try {
       if (!ready) await restoreRegister();
-      await loadCatalog();
+      // Shop data waits for the next opening; fetch here only if there is none,
+      // or the fetch made at opening failed.
+      const saved = await AsyncStorage.multiGet([catalogKey, storesKey]);
+      await loadCatalog(
+        catalogStatus === "offline" || saved.some(([, value]) => !value),
+      );
       tick(new Date());
       setError("");
     } catch {
@@ -263,8 +296,9 @@ function Register({ session }: { session: BranchSession | null }) {
   const restoreRegister = useCallback(async () => {
     const [stored, entries] = await Promise.all([
       readStore(key),
-      AsyncStorage.multiGet([catalogKey, pendingKey, storesKey]),
+      AsyncStorage.multiGet([catalogKey, pendingKey, storesKey, closedKey]),
     ]);
+    setClosed(entries[3][1] === "1");
     const cached = entries[0][1];
     const pending = entries[1][1];
     const cachedStores = entries[2][1];
@@ -287,8 +321,11 @@ function Register({ session }: { session: BranchSession | null }) {
     setOrders(stored.orders);
     setBook(stored.book);
     setReady(true);
+    if (cached) setCatalogStatus("live");
+    return !!cached && !!cachedStores;
   }, [
     catalogKey,
+    closedKey,
     key,
     pendingKey,
     setAvailabilityPending,
@@ -301,11 +338,13 @@ function Register({ session }: { session: BranchSession | null }) {
   useEffect(() => {
     const timer = setInterval(() => tick(new Date()), 10000);
     const retry = setInterval(() => {
-      if (Object.keys(pendingAvailability.current).length) void loadCatalog();
+      if (Object.keys(pendingAvailability.current).length)
+        void loadCatalog(false);
     }, 15000);
+    // Shop data changes only when the shop is opened; a restart keeps it.
     restoreRegister()
-      .then(() => {
-        void loadCatalog();
+      .then((saved) => {
+        void loadCatalog(!saved);
       })
       .catch(() => setError("อ่านบิลในเครื่องไม่ได้ กรุณาเปิดแอปใหม่"));
     return () => {
@@ -351,6 +390,16 @@ function Register({ session }: { session: BranchSession | null }) {
       setError("บันทึกรายการของหมดไม่สำเร็จ"),
     );
   }, [soldOut, soldKey, ready]);
+  function setShopClosed(next: boolean) {
+    setClosing(false);
+    setClosed(next);
+    if (next) menu();
+    // Opening picks up tables, menu and prices changed in the back office meanwhile.
+    else void loadCatalog();
+    AsyncStorage.setItem(closedKey, next ? "1" : "0").catch(() =>
+      setError("บันทึกสถานะร้านไม่สำเร็จ"),
+    );
+  }
   function reviewOrder(open: boolean) {
     if (open && !table) return go("tables", true);
     setOrdering(open);
@@ -529,7 +578,7 @@ function Register({ session }: { session: BranchSession | null }) {
           backgroundColor: c.bg,
         }}
       >
-        {!checkout && (
+        {!checkout && !closed && (
           <SideBar
             status={catalogStatus}
             pending={registerPending || availabilityPending}
@@ -546,6 +595,9 @@ function Register({ session }: { session: BranchSession | null }) {
             onTheme={() => toggle(!dark)}
             initials={session ? session.user.name.slice(0, 2) : "สม"}
             storeName={activeStore?.name}
+            onCloseShop={() => {
+              if (ready) setClosing(true);
+            }}
           />
         )}
         <View style={{ flex: 1, minWidth: 0, minHeight: 0 }}>
@@ -576,6 +628,8 @@ function Register({ session }: { session: BranchSession | null }) {
                   </>
                 )}
               </View>
+            ) : closed ? (
+              <ShopClosed open={() => setShopClosed(false)} />
             ) : checkout ? (
               <Checkout
                 order={sale}
@@ -640,12 +694,13 @@ function Register({ session }: { session: BranchSession | null }) {
                       pendingKey,
                       JSON.stringify(pendingAvailability.current),
                     )
-                      .then(() => loadCatalog())
+                      .then(() => loadCatalog(false))
                       .catch(() => setError("บันทึกสถานะของหมดในเครื่องไม่สำเร็จ"));
                   }
                 }}
                 menuItems={liveCatalog.items}
                 menuCategories={liveCatalog.categories}
+                categoryColors={liveCatalog.categoryColors}
                 categoryOfId={liveCatalog.categoryOfId}
                 sourceStatus={catalogStatus}
                 bill={book.bills[table]}
@@ -702,6 +757,15 @@ function Register({ session }: { session: BranchSession | null }) {
             </View>
           )}
         </View>
+        {closing && (
+          <CloseShopDialog
+            openBills={openBillKeys(book).map((k) =>
+              k === "กลับบ้าน" ? k : k ? "โต๊ะ " + k : "ยังไม่เลือกโต๊ะ",
+            )}
+            confirm={() => setShopClosed(true)}
+            close={() => setClosing(false)}
+          />
+        )}
         {paidNotice && (
           <PaymentNotice
             result={paidNotice}

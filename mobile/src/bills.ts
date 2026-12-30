@@ -401,3 +401,7 @@ export const canChange = (before: Line[], after: Line[], soldOut: number[]) =>
 
 export const toggleSoldOut = (soldOut: number[], id: number) =>
   soldOut.includes(id) ? soldOut.filter((v) => v !== id) : [...soldOut, id];
+
+// Bills that still have something to collect; the shop cannot close while any exist.
+export const openBillKeys = (book: Book) =>
+  Object.keys(book.bills).filter((key) => book.bills[key].items.length > 0);
