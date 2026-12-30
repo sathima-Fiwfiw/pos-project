@@ -510,6 +510,7 @@ async function main() {
   const roleData = [
     { code: 'ADMIN', name: 'Admin', label: 'Admin — ผู้ดูแลระบบ', badgeBg: '#FFF4ED', badgeColor: '#C2410C' },
     { code: 'BRANCH', name: 'สาขา POS', label: 'สาขา POS — หน้าร้าน', badgeBg: '#F0F9FF', badgeColor: '#0369A1' },
+    { code: 'KITCHEN', name: 'ครัว', label: 'ครัว — จอครัว', badgeBg: '#ECFDF5', badgeColor: '#047857' },
   ];
   for (const r of roleData) {
     await prisma.role.upsert({ where: { code: r.code }, update: r, create: r });

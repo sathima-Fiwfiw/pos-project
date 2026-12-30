@@ -47,16 +47,16 @@ export class UsersController {
     if (!/^[a-z0-9._-]{3,32}$/.test(username)) {
       throw new BadRequestException('ชื่อผู้ใช้ต้องเป็น a-z, 0-9, จุด ขีด หรือขีดล่าง 3-32 ตัว');
     }
-    if (body.role !== 'ADMIN' && body.role !== 'BRANCH') throw new BadRequestException('กรุณาเลือกสิทธิ์');
+    if (body.role !== 'ADMIN' && body.role !== 'BRANCH' && body.role !== 'KITCHEN') throw new BadRequestException('กรุณาเลือกสิทธิ์');
     const plain = password(body.password);
 
     let branchId: string | null = null;
-    if (body.role === 'BRANCH') {
+    if (body.role !== 'ADMIN') {
       const branch =
         typeof body.branchId === 'string'
           ? await this.prisma.branch.findUnique({ where: { id: body.branchId } })
           : null;
-      if (!branch) throw new BadRequestException('บัญชีสาขาต้องเลือกสาขา');
+      if (!branch) throw new BadRequestException('บัญชีสาขาและครัวต้องเลือกสาขา');
       branchId = branch.id;
     }
     if (await this.prisma.user.findFirst({ where: { OR: [{ username }, { name }] } })) {

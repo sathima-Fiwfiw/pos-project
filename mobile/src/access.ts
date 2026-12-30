@@ -5,6 +5,8 @@ import type { BranchSession, RolePermission } from "./types/pos";
 const PERMISSIONS: Record<SessionUser["role"], RolePermission[]> = {
   ADMIN: ["pos.order", "pos.checkout", "pos.void", "pos.reports"],
   BRANCH: ["pos.order", "pos.checkout", "pos.void"],
+  // Sees the kitchen screen instead of the till.
+  KITCHEN: [],
 };
 
 export function toBranchSession(user: SessionUser): BranchSession {

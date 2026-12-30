@@ -24,6 +24,17 @@ if (Platform.OS === "web" && typeof document !== "undefined") {
     // on the web, so a finger on a bill line could not scroll the bill.
     '[data-testid="bill-row"] *{touch-action:pan-y!important}';
   document.head.appendChild(style);
+
+  // react-native-web squeezes Safari's large touch identifiers into 20 slots, so
+  // two fingers (or a resting palm) can share one and it reports this when one
+  // lifts. Nothing here reads that record, and only development builds say it,
+  // as a full-screen overlay in front of the till.
+  if (__DEV__) {
+    const report = console.error;
+    console.error = (...args: unknown[]) => {
+      if (args[0] !== "Cannot find single active touch.") report(...args);
+    };
+  }
 }
 export default function Root() {
   const [loaded, error] = useFonts({

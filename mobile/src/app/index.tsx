@@ -5,13 +5,16 @@ import SideBar from "../SideBar";
 import { CloseShopDialog, ShopClosed } from "../ShopClosed";
 import { salesKey, allowed, toBranchSession } from "../access";
 import { Login, SignOutDialog } from "../Login";
+import { KitchenScreen } from "../KitchenScreen";
+import { ReadyBar } from "../ReadyBar";
+import { sendToKitchen } from "../kitchen";
 import { loadSession, onSessionChange, signOut, type StoredSession } from "../session";
 import type { BranchSession } from "../types/pos";
 import { useState, useEffect, useRef, useCallback } from "react";
 import { ActivityIndicator, View } from "react-native";
 import { router, useLocalSearchParams } from "expo-router";
 import AsyncStorage from "@react-native-async-storage/async-storage";
-import { Utensils, Armchair, X } from "lucide-react-native";
+import { Utensils, Armchair, X, CheckCircle2 } from "lucide-react-native";
 import { Order, subtotal, type Line } from "../model";
 import {
   canChange,
@@ -76,6 +79,7 @@ export default function POS() {
   }, []);
   if (stored === undefined) return null;
   if (!stored) return <Login />;
+  if (stored.user.role === "KITCHEN") return <KitchenScreen />;
   return <Register key={stored.user.id} session={toBranchSession(stored.user)} />;
 }
 async function readStore(key: string) {
@@ -150,6 +154,13 @@ function Register({ session }: { session: BranchSession }) {
     const timer = setTimeout(() => setPaidNotice(null), 8000);
     return () => clearTimeout(timer);
   }, [paidNotice]);
+  // The table just sent to the kitchen, confirmed briefly over the table view.
+  const [sentTable, setSentTable] = useState("");
+  useEffect(() => {
+    if (!sentTable) return;
+    const timer = setTimeout(() => setSentTable(""), 3000);
+    return () => clearTimeout(timer);
+  }, [sentTable]);
   const { page, store: storeParam } = useLocalSearchParams<{
     page?: string;
     store?: string;
@@ -383,7 +394,12 @@ function Register({ session }: { session: BranchSession }) {
   function confirmOrder() {
     if (!ready || !ordering || !table) return;
     setOrdering(false);
+    sendToKitchen(table, items).catch(() => setError("ส่งรายการเข้าครัวไม่สำเร็จ"));
     setBook(markOrdered);
+    // Takeaway is usually paid right away, so it stays on the menu.
+    if (table === "กลับบ้าน") return;
+    setSentTable(table);
+    go("tables");
   }
   function pay(choice?: Choice) {
     if (!allowed(session, "pos.checkout")) {
@@ -447,11 +463,16 @@ function Register({ session }: { session: BranchSession }) {
       const remaining = after.left
         ? payShare(book, order.total, after.left, order.id)
         : settleItems(book, after.rest, after.discount);
-      const next =
-        after.left || after.rest.length
+      // An equal share leaves the whole bill open, so it is marked ordered
+      // here or the next share would send it to the kitchen again.
+      const next = after.left
+        ? markOrdered(remaining)
+        : after.rest.length
           ? remaining
           : { ...remaining, table: "" };
       await saveStore(key, next, history);
+      // Paid without pressing "order" first, as takeaway often is.
+      sendToKitchen(order.table, order.items).catch(() => setError("ส่งรายการเข้าครัวไม่สำเร็จ"));
       setOrders(history);
       setSale(null);
       setBook(next);
@@ -599,6 +620,7 @@ function Register({ session }: { session: BranchSession }) {
           />
         )}
         <View style={{ flex: 1, minWidth: 0, minHeight: 0 }}>
+          {!checkout && !closed && <ReadyBar />}
           <Entrance key={checkout ? "pay" : page || "menu"}>
             {!ready ? (
               <View
@@ -772,6 +794,39 @@ function Register({ session }: { session: BranchSession }) {
             confirm={() => void signOut(API_BASE)}
             close={() => setSigningOut(false)}
           />
+        )}
+        {!!sentTable && (
+          <View
+            accessibilityRole="alert"
+            style={{
+              position: "absolute",
+              top: spacing.lg,
+              left: 0,
+              right: 0,
+              alignItems: "center",
+              // Taps go through to the tables underneath.
+              pointerEvents: "none",
+            }}
+          >
+            <View
+              style={[
+                row,
+                {
+                  backgroundColor: c.goodBg,
+                  borderColor: c.good,
+                  borderWidth: 1,
+                  borderRadius: radii.pill,
+                  paddingHorizontal: spacing.lg,
+                  paddingVertical: spacing.sm,
+                },
+              ]}
+            >
+              <CheckCircle2 size={20} color={c.good} />
+              <T b color={c.good}>
+                ส่งออเดอร์โต๊ะ {sentTable} แล้ว
+              </T>
+            </View>
+          </View>
         )}
         {paidNotice && (
           <PaymentNotice

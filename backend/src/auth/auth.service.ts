@@ -7,6 +7,7 @@ import { hashPassword, verifyPassword } from './password.js';
 export const ROLES = {
   ADMIN: { code: 'ADMIN', name: 'Admin', label: 'Admin — ผู้ดูแลระบบ', badgeBg: '#FFF4ED', badgeColor: '#C2410C' },
   BRANCH: { code: 'BRANCH', name: 'สาขา POS', label: 'สาขา POS — หน้าร้าน', badgeBg: '#F0F9FF', badgeColor: '#0369A1' },
+  KITCHEN: { code: 'KITCHEN', name: 'ครัว', label: 'ครัว — จอครัว', badgeBg: '#ECFDF5', badgeColor: '#047857' },
 } as const;
 
 const WEB_SESSION_MS = 7 * 24 * 60 * 60 * 1000;
@@ -109,8 +110,8 @@ export class AuthService {
       id: user.id,
       name: user.name,
       username: user.username ?? '',
-      // Anything that is not exactly ADMIN gets the narrower role.
-      role: user.role.code === 'ADMIN' ? 'ADMIN' : 'BRANCH',
+      // A role that is not recognised gets the narrowest one.
+      role: user.role.code === 'ADMIN' || user.role.code === 'BRANCH' ? user.role.code : 'KITCHEN',
       branchId: user.branchId,
     };
   }
