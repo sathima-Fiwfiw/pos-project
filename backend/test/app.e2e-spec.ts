@@ -26,6 +26,15 @@ const fakePrisma = () => ({
   branch: fakeModel(),
   diningTable: fakeModel(),
   user: fakeModel(),
+  role: fakeModel(),
+  // Every request below signs in as an admin unless a test says otherwise.
+  session: {
+    ...fakeModel(),
+    findUnique: vi.fn().mockResolvedValue({
+      expiresAt: null,
+      user: { id: 'u1', name: 'admin', username: 'admin', isActive: true, branchId: null, role: { code: 'ADMIN' } },
+    }),
+  },
   $executeRaw: vi.fn(),
   // Takes both forms Prisma does: a list of queries, or a callback given the client.
   $transaction: vi.fn(function (this: unknown, ops: Promise<unknown>[] | ((tx: unknown) => unknown)) {
@@ -36,7 +45,8 @@ const fakePrisma = () => ({
 describe('POS API (e2e)', () => {
   let app: INestApplication<App>;
   let prisma: ReturnType<typeof fakePrisma>;
-  const http = () => request(app.getHttpServer());
+  const http = () => request.agent(app.getHttpServer()).set('Authorization', 'Bearer test');
+  const anonymous = () => request(app.getHttpServer());
 
   beforeEach(async () => {
     prisma = fakePrisma();
@@ -241,6 +251,7 @@ describe('POS API (e2e)', () => {
         unit: 'ml',
         unitCost: 0.055,
         stockQty: 1000,
+        minQty: null,
         isActive: true,
       },
     });
@@ -349,7 +360,7 @@ describe('POS API (e2e)', () => {
     // Invalid body -> 400
     await http()
       .put('/pos-registers')
-      .set('Authorization', `Bearer ${regId}`)
+      .set('x-register-id', regId)
       .send({ book: 'bad', sales: [] })
       .expect(400);
 
@@ -357,7 +368,7 @@ describe('POS API (e2e)', () => {
     prisma.posRegister.findUnique.mockResolvedValueOnce(null);
     await http()
       .put('/pos-registers')
-      .set('Authorization', `Bearer ${regId}`)
+      .set('x-register-id', regId)
       .send({ book: { table: '1', bills: {} }, sales: [] })
       .expect(404);
 
@@ -369,7 +380,7 @@ describe('POS API (e2e)', () => {
     });
     await http()
       .put('/pos-registers')
-      .set('Authorization', `Bearer ${regId}`)
+      .set('x-register-id', regId)
       .send({
         book: { table: '1', bills: {} },
         sales: [{ id: 'sale-1', total: 120 }],
@@ -643,7 +654,7 @@ describe('POS API (e2e)', () => {
 
     await http()
       .put('/pos-registers')
-      .set('Authorization', `Bearer ${regId}`)
+      .set('x-register-id', regId)
       .send({ book: { table: '', bills: {} }, sales: [sale1] })
       .expect(204);
 
@@ -661,7 +672,7 @@ describe('POS API (e2e)', () => {
     prisma.posRegister.findUnique.mockResolvedValueOnce({ id: regId, sales: [sale1] });
     await http()
       .put('/pos-registers')
-      .set('Authorization', `Bearer ${regId}`)
+      .set('x-register-id', regId)
       .send({ book: { table: '', bills: {} }, sales: [sale1] })
       .expect(204);
     expect(prisma.ingredient.update).not.toHaveBeenCalled();
@@ -688,7 +699,7 @@ describe('POS API (e2e)', () => {
     prisma.product.findMany.mockResolvedValueOnce(recipeProducts);
     await http()
       .put('/pos-registers')
-      .set('Authorization', `Bearer ${regId}`)
+      .set('x-register-id', regId)
       .send({ book: { table: '', bills: {} }, sales: [sale1, share1, share2] })
       .expect(204);
     expect(prisma.ingredient.update).toHaveBeenCalledWith({
@@ -714,7 +725,7 @@ describe('POS API (e2e)', () => {
     ]);
     await http()
       .put('/pos-registers')
-      .set('Authorization', `Bearer ${regId}`)
+      .set('x-register-id', regId)
       .send({
         book: { table: '', bills: {} },
         sales: [{ ...sale1, voided: { time: 3000, reason: 'สั่งผิด', by: 'แคชเชียร์' } }],
@@ -750,7 +761,7 @@ describe('POS API (e2e)', () => {
 
     await http()
       .put('/pos-registers')
-      .set('Authorization', `Bearer ${regId}`)
+      .set('x-register-id', regId)
       .send({
         book: { table: '', bills: {} },
         sales: [
@@ -808,7 +819,7 @@ describe('POS API (e2e)', () => {
     const put = (sales: unknown[]) =>
       http()
         .put('/pos-registers')
-        .set('Authorization', `Bearer ${regId}`)
+        .set('x-register-id', regId)
         .send({ book: { table: '', bills: {} }, sales })
         .expect(204);
     const sale = (id: string, qty: number, extra = {}) => ({
@@ -936,5 +947,111 @@ describe('POS API (e2e)', () => {
     prisma.branch.findUnique.mockResolvedValueOnce({ id: 'b1', status: 'setup' });
     await http().delete('/stores/b1/tables/t1').expect(200);
     expect(prisma.diningTable.delete).toHaveBeenCalledWith({ where: { id: 't1' } });
+  });
+
+  const signedInAs = (role: string, over: object = {}) =>
+    prisma.session.findUnique.mockResolvedValue({
+      expiresAt: null,
+      user: { id: 'u2', name: 'shop', username: 'shop', isActive: true, branchId: 'b1', role: { code: role } },
+      ...over,
+    });
+
+  it('refuses every data route without a session', async () => {
+    await anonymous().get('/products').expect(401);
+    await anonymous().get('/pos-registers/sales').expect(401);
+    await anonymous().post('/categories').send({ name: 'x' }).expect(401);
+    await anonymous().delete('/stores/b1').expect(401);
+    await anonymous().get('/users').expect(401);
+  });
+
+  it('refuses an expired session and a disabled account', async () => {
+    signedInAs('ADMIN', { expiresAt: new Date(0) });
+    await http().get('/products').expect(401);
+    prisma.session.findUnique.mockResolvedValue({
+      expiresAt: null,
+      user: { id: 'u2', name: 'x', username: 'x', isActive: false, branchId: null, role: { code: 'ADMIN' } },
+    });
+    await http().get('/products').expect(401);
+  });
+
+  it('lets a branch account sell but not manage', async () => {
+    signedInAs('BRANCH');
+    await http().get('/products').expect(200);
+    await http().get('/categories').expect(200);
+    await http().get('/stores').expect(200);
+    await http().post('/pos-registers').expect(201);
+    await http().get('/pos-registers/sales').expect(403);
+    await http().get('/users').expect(403);
+    await http().get('/ingredients').expect(403);
+    await http().delete('/products/p1').expect(403);
+    await http().patch('/products/p1').send({ price: 1 }).expect(403);
+    await http().patch('/products/p1').send({ isAvailable: false, price: 1 }).expect(403);
+    await http().patch('/stores/other').send({ isOpen: true }).expect(403);
+    await http().patch('/stores/b1').send({ name: 'x' }).expect(403);
+  });
+
+  it('POST /auth/login rejects a wrong password, then limits guessing', async () => {
+    const guess = () => anonymous().post('/auth/login').send({ username: 'admin', password: 'wrong' });
+    for (let i = 0; i < 10; i++) await guess().expect(401);
+    await guess().expect(429);
+    expect(prisma.session.create).not.toHaveBeenCalled();
+  });
+
+  it('POST /users needs a long enough password and a branch for a branch account', async () => {
+    const account = { name: 'หน้าร้าน', username: 'shop', password: 'long-enough', role: 'BRANCH' };
+    await http().post('/users').send({ ...account, password: 'short' }).expect(400);
+    await http().post('/users').send(account).expect(400);
+    expect(prisma.user.create).not.toHaveBeenCalled();
+  });
+
+  it('PATCH /users/:id cannot disable the account in use', () => {
+    return http().patch('/users/u1').send({ isActive: false }).expect(400);
+  });
+
+  it('keeps, clears and validates an ingredient minimum', async () => {
+    const current = { id: 'i1', name: 'ไข่', unit: 'ฟอง', unitCost: 4, stockQty: 10, minQty: 5, isActive: true };
+    prisma.ingredient.findUnique.mockResolvedValue(current);
+    const saved = () => prisma.ingredient.update.mock.calls.at(-1)?.[0].data.minQty;
+
+    await http().patch('/ingredients/i1').send({ unitCost: 5 }).expect(200);
+    expect(saved()).toBe(5);
+    await http().patch('/ingredients/i1').send({ minQty: null }).expect(200);
+    expect(saved()).toBeNull();
+    await http().patch('/ingredients/i1').send({ minQty: 0 }).expect(200);
+    expect(saved()).toBe(0);
+    await http().patch('/ingredients/i1').send({ minQty: -1 }).expect(400);
+    await http().post('/ingredients').send({ name: 'x', minQty: 'a' }).expect(400);
+  });
+
+  it('records what a sale cost when it arrives, and never recalculates it', async () => {
+    const regId = '11111111-1111-4111-8111-111111111111';
+    let saved: unknown[] = [];
+    prisma.posRegister.findUnique.mockImplementation(async () => ({ id: regId, sales: saved }));
+    prisma.posRegister.update.mockImplementation(async ({ data }) => (saved = data.sales));
+    prisma.ingredient.update.mockResolvedValue({});
+    const priced = (unitCost: number) =>
+      prisma.product.findMany.mockResolvedValue([
+        { id: 'p1', name: 'บะหมี่', recipeItems: [{ ingredientId: 'i1', quantity: 100, ingredient: { stockQty: 1000, unitCost } }] },
+      ]);
+    const sale = (id: string) => ({
+      id, time: 1, total: 60, discount: 0, method: 'เงินสด', itemCosts: [999],
+      items: [{ name: 'บะหมี่', remoteId: 'p1', price: 60, qty: 1 }],
+    });
+    const upload = (sales: unknown[]) =>
+      http().put('/pos-registers').set('x-register-id', regId).send({ book: { table: '', bills: {} }, sales }).expect(204);
+    const costs = () => saved.map((s) => (s as { itemCosts?: unknown }).itemCosts);
+
+    saved = [{ ...sale('#old'), itemCosts: undefined }];
+    priced(0.1);
+    await upload([sale('#new'), sale('#old')]);
+    expect(costs()).toEqual([[10], undefined]);
+
+    priced(5);
+    await upload([sale('#new'), sale('#old')]);
+    expect(costs()).toEqual([[10], undefined]);
+
+    prisma.posRegister.findMany.mockResolvedValue([{ id: regId, sales: saved, book: null, updatedAt: new Date() }]);
+    const { body } = await http().get('/pos-registers/sales').expect(200);
+    expect(body.sales.map((s: { lines: { cost: number | null }[] }) => s.lines[0].cost)).toEqual([10, null]);
   });
 });

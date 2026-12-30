@@ -12,6 +12,8 @@ import {
   UsersIcon,
 } from '../Icons';
 import type { NavSectionId } from '../../types/category';
+import { useAuth } from '../../lib/auth';
+import { useLowStockCount } from '../../lib/stock';
 import './Sidebar.css';
 
 interface NavItemConfig {
@@ -48,6 +50,8 @@ export function Sidebar({
   isMobileOpen,
   onCloseMobile,
 }: SidebarProps) {
+  const { user, signOut } = useAuth();
+  const lowStock = useLowStockCount();
   const handleSelect = (id: NavSectionId) => {
     onSelectSection(id);
     onCloseMobile();
@@ -102,6 +106,11 @@ export function Sidebar({
                       >
                         <span className="sidebar__item-icon">{item.icon}</span>
                         <span className="sidebar__item-label">{item.label}</span>
+                        {item.id === 'ingredients' && lowStock > 0 && (
+                          <span className="sidebar__low-badge" title="วัตถุดิบใกล้หมด">
+                            {lowStock}
+                          </span>
+                        )}
                       </button>
                     </li>
                   );
@@ -141,10 +150,13 @@ export function Sidebar({
         <div className="sidebar__footer">
           <div className="sidebar__owner-card">
             <div className="sidebar__owner-avatar" aria-hidden="true">
-              O
+              {user.name.slice(0, 1).toUpperCase()}
             </div>
             <div className="sidebar__owner-info">
-              <div className="sidebar__owner-name">เจ้าของร้าน (Owner)</div>
+              <div className="sidebar__owner-name">{user.name}</div>
+              <button type="button" className="sidebar__logout" onClick={signOut}>
+                ออกจากระบบ
+              </button>
             </div>
           </div>
         </div>

@@ -4,7 +4,7 @@ import { Dialog, DialogTitle } from "./dialog";
 import { colors, spacing, typeSize } from "./theme/tokens";
 import { Btn, T, row, useTheme } from "./ui";
 
-export function ShopClosed({ open }: { open: () => void }) {
+export function ShopClosed({ open, signOut }: { open: () => void; signOut: () => void }) {
   const c = useTheme();
   return (
     <View
@@ -29,6 +29,9 @@ export function ShopClosed({ open }: { open: () => void }) {
         <T b color={colors.surface}>
           เปิดร้าน
         </T>
+      </Btn>
+      <Btn plain on={signOut}>
+        ออกจากระบบ
       </Btn>
     </View>
   );

@@ -1,7 +1,9 @@
+import { AllowBranch, CurrentUser, type AuthUser } from '../auth/auth.decorators.js';
 import {
   Body,
   Controller,
   Delete,
+  ForbiddenException,
   Get,
   Param,
   Patch,
@@ -21,6 +23,7 @@ import {
 export class StoresController {
   constructor(private readonly storesService: StoresService) {}
 
+  @AllowBranch()
   @Get()
   findAll() {
     return this.storesService.findAll();
@@ -31,8 +34,20 @@ export class StoresController {
     return this.storesService.createStore(body);
   }
 
+  // A branch may only report its own shop as open or closed.
+  @AllowBranch()
   @Patch(':id')
-  updateStore(@Param('id') id: string, @Body() body: UpdateStoreInput) {
+  updateStore(
+    @Param('id') id: string,
+    @Body() body: UpdateStoreInput,
+    @CurrentUser() user: AuthUser,
+  ) {
+    if (
+      user.role !== 'ADMIN' &&
+      (id !== user.branchId || Object.keys(body ?? {}).join() !== 'isOpen')
+    ) {
+      throw new ForbiddenException('บัญชีสาขาเปิดปิดได้เฉพาะร้านของตัวเอง');
+    }
     return this.storesService.updateStore(id, body);
   }
 

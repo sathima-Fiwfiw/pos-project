@@ -1,6 +1,7 @@
 import { ActivityIndicator, ScrollView, View } from "react-native";
 import {
   DoorClosed,
+  LogOut,
   Moon,
   RefreshCw,
   Soup,
@@ -27,6 +28,7 @@ type Props = {
   pending: boolean;
   storeName?: string;
   onCloseShop: () => void;
+  onSignOut: () => void;
 };
 
 const icon = { width: touch.minSize, paddingHorizontal: 0 };
@@ -128,6 +130,9 @@ export default function SideBar(p: Props) {
         ) : (
           <RefreshCw color={colors.surface} size={20} />
         )}
+      </Btn>
+      <Btn plain label="ออกจากระบบ" style={icon} on={p.onSignOut}>
+        <LogOut color={colors.surface} size={20} />
       </Btn>
       <Btn plain label="สลับธีม" style={icon} on={p.onTheme}>
         {p.dark ? (

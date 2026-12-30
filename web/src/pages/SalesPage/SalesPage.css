@@ -296,3 +296,53 @@
     grid-template-columns: 1fr;
   }
 }
+
+.profit-card {
+  padding: 16px;
+  display: flex;
+  flex-direction: column;
+  gap: 12px;
+}
+
+.profit-card__title {
+  font-size: 16px;
+  color: var(--color-text-primary);
+}
+
+.profit-card__note {
+  font-size: 13px;
+  color: var(--color-text-muted);
+}
+
+.profit-figures {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(160px, 1fr));
+  gap: 12px;
+}
+
+.profit-figure {
+  padding: 10px 12px;
+  border-radius: var(--radius-sm);
+  background-color: var(--color-bg-subtle);
+}
+
+.profit-figure dt {
+  font-size: 12.5px;
+  color: var(--color-text-muted);
+}
+
+.profit-figure dd {
+  font-size: 20px;
+  font-weight: 700;
+  color: var(--color-text-primary);
+}
+
+.profit-tag {
+  display: inline-block;
+  margin-left: 6px;
+  padding: 1px 8px;
+  border-radius: var(--radius-pill);
+  background-color: var(--color-warning-soft);
+  color: var(--color-warning-text);
+  font-size: 12px;
+}

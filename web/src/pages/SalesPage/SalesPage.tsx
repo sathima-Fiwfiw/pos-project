@@ -11,6 +11,8 @@ import { Pagination } from '../../components/Pagination/Pagination';
 import { usePagination } from '../../lib/usePagination';
 import { toLocalDateKey } from '../../lib/date';
 import { DateRangePicker, type DateRange } from './DateRangePicker';
+import { ProfitReport } from './ProfitReport';
+import type { SaleLine } from '../../lib/profit';
 import './SalesPage.css';
 
 interface SaleItem {
@@ -36,6 +38,7 @@ interface SaleRecord {
     reason: string;
     by: string;
   };
+  lines?: SaleLine[];
 }
 
 interface SalesOverviewResponse {
@@ -363,6 +366,8 @@ export function SalesPage() {
           <Pagination {...footer} />
         </section>
       )}
+
+      {!loading && <ProfitReport sales={dateFilteredSales} />}
 
       {selectedSale && (
         <div

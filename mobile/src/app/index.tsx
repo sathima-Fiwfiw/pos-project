@@ -3,7 +3,9 @@ import PaymentNotice, { type PaymentResult } from "../payment-notice";
 import { radii, spacing, touch } from "../theme/tokens";
 import SideBar from "../SideBar";
 import { CloseShopDialog, ShopClosed } from "../ShopClosed";
-import { demo, readSession, salesKey, allowed } from "../access";
+import { salesKey, allowed, toBranchSession } from "../access";
+import { Login, SignOutDialog } from "../Login";
+import { loadSession, onSessionChange, signOut, type StoredSession } from "../session";
 import type { BranchSession } from "../types/pos";
 import { useState, useEffect, useRef, useCallback } from "react";
 import { ActivityIndicator, View } from "react-native";
@@ -63,52 +65,18 @@ function catalogSoldOut(
 }
 
 export default function POS() {
-  const [session, setSession] = useState<BranchSession | null>(null);
-  const [failed, setFailed] = useState(false);
-  const [attempt, retry] = useState(0);
+  // undefined while the saved sign-in is being read.
+  const [stored, setStored] = useState<StoredSession | null | undefined>(undefined);
   useEffect(() => {
-    if (demo) return;
-    let live = true;
-    readSession()
-      .then((s) => {
-        if (live) setSession(s);
-      })
-      .catch(() => {
-        if (live) setFailed(true);
-      });
-    return () => {
-      live = false;
-    };
-  }, [attempt]);
-  if (!allowed(session, "pos.order"))
-    return (
-      <View
-        style={{
-          flex: 1,
-          alignItems: "center",
-          justifyContent: "center",
-          backgroundColor: light.bg,
-          padding: spacing.xl,
-          gap: spacing.lg,
-        }}
-      >
-        <T center>
-          {failed || session ? "ไม่สามารถเข้าถึงหน้าขายได้" : "กำลังตรวจสอบสิทธิ์…"}
-        </T>
-        {(failed || session) && (
-          <Btn
-            on={() => {
-              setFailed(false);
-              setSession(null);
-              retry((n) => n + 1);
-            }}
-          >
-            ลองอีกครั้ง
-          </Btn>
-        )}
-      </View>
-    );
-  return <Register key={salesKey(session)} session={session} />;
+    const stop = onSessionChange(setStored);
+    loadSession()
+      .then(setStored)
+      .catch(() => setStored(null));
+    return stop;
+  }, []);
+  if (stored === undefined) return null;
+  if (!stored) return <Login />;
+  return <Register key={stored.user.id} session={toBranchSession(stored.user)} />;
 }
 async function readStore(key: string) {
   const [snapshot, data, open, sold] = await AsyncStorage.multiGet([
@@ -136,8 +104,9 @@ function saveStore(key: string, book: Book, sales: Order[]) {
   );
 }
 
-function Register({ session }: { session: BranchSession | null }) {
-  const key = salesKey(session);
+function Register({ session }: { session: BranchSession }) {
+  const key = salesKey;
+  const [signingOut, setSigningOut] = useState(false);
   const [dark, toggle] = useState(false);
   const c = dark ? night : light;
   const [time, tick] = useState(new Date());
@@ -475,18 +444,6 @@ function Register({ session }: { session: BranchSession | null }) {
     };
     const history = [order, ...orders];
     try {
-      if (session) {
-        const current = await readSession();
-        if (
-          current.user.id !== session.user.id ||
-          salesKey(current) !== key ||
-          !allowed(current, "pos.checkout") ||
-          !allowed(current, "pos.order")
-        ) {
-          setError("สิทธิ์หรือสาขาเปลี่ยนไป กรุณาเปิดแอปใหม่");
-          return;
-        }
-      }
       const remaining = after.left
         ? payShare(book, order.total, after.left, order.id)
         : settleItems(book, after.rest, after.discount);
@@ -514,7 +471,9 @@ function Register({ session }: { session: BranchSession | null }) {
       setBusy(false);
     }
   }
+  // A branch account works its own store; only an admin may pick another with ?store=.
   const activeStore =
+    liveStores.find((s) => s.id === session.branchId) ??
     (storeParam
       ? liveStores.find(
           (s) =>
@@ -631,7 +590,8 @@ function Register({ session }: { session: BranchSession | null }) {
             onRefresh={reload}
             dark={dark}
             onTheme={() => toggle(!dark)}
-            initials={session ? session.user.name.slice(0, 2) : "สม"}
+            initials={session.user.name.slice(0, 2)}
+            onSignOut={() => setSigningOut(true)}
             storeName={activeStore?.name}
             onCloseShop={() => {
               if (ready) setClosing(true);
@@ -667,7 +627,10 @@ function Register({ session }: { session: BranchSession | null }) {
                 )}
               </View>
             ) : closed ? (
-              <ShopClosed open={() => setShopClosed(false)} />
+              <ShopClosed
+                open={() => setShopClosed(false)}
+                signOut={() => setSigningOut(true)}
+              />
             ) : checkout ? (
               <Checkout
                 order={sale}
@@ -802,6 +765,12 @@ function Register({ session }: { session: BranchSession | null }) {
             )}
             confirm={() => setShopClosed(true)}
             close={() => setClosing(false)}
+          />
+        )}
+        {signingOut && (
+          <SignOutDialog
+            confirm={() => void signOut(API_BASE)}
+            close={() => setSigningOut(false)}
           />
         )}
         {paidNotice && (

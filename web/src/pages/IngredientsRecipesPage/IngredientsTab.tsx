@@ -17,6 +17,7 @@ import {
   type ImportedIngredientRow,
 } from '../../lib/excel';
 import { Pagination } from '../../components/Pagination/Pagination';
+import { isLowStock } from '../../lib/stock';
 import { usePagination } from '../../lib/usePagination';
 import type { Ingredient, MenuRecipe } from '../../types/recipe';
 import { ReceiveModal } from './ReceiveModal';
@@ -81,7 +82,10 @@ export function IngredientsTab({
   const [stockQty, setStockQty] = useState(
     ingredients[0] ? String(ingredients[0].stockQty) : '0'
   );
+  // Blank means no warning for this ingredient.
+  const [minQty, setMinQty] = useState(String(ingredients[0]?.minQty ?? ''));
   const [error, setError] = useState<string | null>(null);
+  const lowStock = ingredients.filter(isLowStock);
 
   const usageCountMap = useMemo(() => {
     const counts: Record<string, number> = {};
@@ -124,6 +128,7 @@ export function IngredientsTab({
     setUnit(ing.unit);
     setUnitCost(String(ing.unitCost));
     setStockQty(String(ing.stockQty));
+    setMinQty(String(ing.minQty ?? ''));
     setError(null);
     setDrawerOpen(true);
   };
@@ -135,6 +140,7 @@ export function IngredientsTab({
     setUnit('g');
     setUnitCost('0.10');
     setStockQty('1000');
+    setMinQty('');
     setError(null);
     setDrawerOpen(true);
   };
@@ -158,12 +164,19 @@ export function IngredientsTab({
       return;
     }
 
+    const parsedMin = minQty.trim() === '' ? null : Number(minQty);
+    if (parsedMin !== null && (!Number.isFinite(parsedMin) || parsedMin < 0)) {
+      setError('กรุณากรอกสต็อกขั้นต่ำให้ถูกต้อง (ต้องไม่ติดลบ หรือเว้นว่าง)');
+      return;
+    }
+
     const payload: Ingredient = {
       id: mode === 'edit' && selectedId ? selectedId : `ing-${Date.now()}`,
       name: trimmed,
       unit: baseUnit(unit).unit,
       unitCost: toBaseCost(parsedCost, unit),
       stockQty: toBaseAmount(parsedStock, unit),
+      minQty: parsedMin === null ? null : toBaseAmount(parsedMin, unit),
       isActive: true,
     };
 
@@ -227,6 +240,15 @@ export function IngredientsTab({
         </div>
       </div>
 
+      {lowStock.length > 0 && (
+        <div className="low-stock-banner" role="status">
+          <strong>วัตถุดิบใกล้หมด {lowStock.length} รายการ:</strong>{' '}
+          {lowStock
+            .map((ing) => `${ing.name} (เหลือ ${formatAmount(ing.stockQty, ing.unit)})`)
+            .join(', ')}
+        </div>
+      )}
+
       <section className="card" aria-label="รายการวัตถุดิบทั้งหมด">
         <div className="categories-table-wrap">
           <table className="ingredients-master-table">
@@ -236,6 +258,7 @@ export function IngredientsTab({
                 <th>หน่วย</th>
                 <th className="num-col">ต้นทุน / หน่วย</th>
                 <th className="num-col">คงเหลือ</th>
+                <th className="num-col">ขั้นต่ำ</th>
                 <th className="num-col">ใช้ในสูตร</th>
                 <th className="pcol-actions">จัดการ</th>
               </tr>
@@ -268,11 +291,20 @@ export function IngredientsTab({
                         <span className="stock-badge stock-badge--empty">
                           หมด (0 {ing.unit})
                         </span>
+                      ) : isLowStock(ing) ? (
+                        <span className="stock-badge stock-badge--low">
+                          ใกล้หมด ({formatAmount(ing.stockQty, ing.unit)})
+                        </span>
                       ) : (
                         <span className="product-count">
                           {formatAmount(ing.stockQty, ing.unit)}
                         </span>
                       )}
+                    </td>
+                    <td className="num-col">
+                      <span className="product-count">
+                        {ing.minQty == null ? '—' : formatAmount(ing.minQty, ing.unit)}
+                      </span>
                     </td>
                     <td className="num-col">
                       <span className="pill pill--tablet-show">
@@ -375,6 +407,7 @@ export function IngredientsTab({
                         const next = e.target.value;
                         setUnitCost(switchUnit(unitCost, unit, next, 'cost'));
                         setStockQty(switchUnit(stockQty, unit, next, 'amount'));
+                        setMinQty(switchUnit(minQty, unit, next, 'amount'));
                         setUnit(next);
                       }}
                     >
@@ -424,6 +457,25 @@ export function IngredientsTab({
                       {baseUnit(unit).factor.toLocaleString()} {baseUnit(unit).unit})
                     </p>
                   )}
+                </div>
+
+                <div className="form-field">
+                  <label htmlFor="ing-min" className="form-field__label">
+                    สต็อกขั้นต่ำ ({unit})
+                  </label>
+                  <input
+                    id="ing-min"
+                    type="number"
+                    step="any"
+                    min="0"
+                    className="form-field__input"
+                    value={minQty}
+                    onChange={(e) => setMinQty(e.target.value)}
+                    placeholder="เว้นว่าง = ไม่เตือน"
+                  />
+                  <p className="form-field__hint">
+                    เตือนเมื่อคงเหลือเท่ากับหรือต่ำกว่าค่านี้
+                  </p>
                 </div>
 
                 {error && (

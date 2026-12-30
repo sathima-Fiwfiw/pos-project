@@ -1,3 +1,4 @@
+import { AllowBranch } from './auth/auth.decorators.js';
 import {
   BadRequestException,
   Body,
@@ -11,6 +12,7 @@ import {
 } from '@nestjs/common';
 import type { Prisma } from '@prisma/client';
 import { PrismaService } from './prisma/prisma.service.js';
+import { saleLines, unitCostOf, type SaleLine } from './sale-cost.js';
 
 function record(value: unknown): value is Record<string, unknown> {
   return typeof value === 'object' && value !== null && !Array.isArray(value);
@@ -40,8 +42,17 @@ interface RecipeProduct {
   recipeItems?: {
     ingredientId: string;
     quantity: number;
-    ingredient: { stockQty: number } | null;
+    ingredient: { stockQty: number; unitCost: number } | null;
   }[];
+}
+
+function productOf(item: unknown, products: RecipeProduct[]) {
+  if (!record(item)) return undefined;
+  const name = typeof item.name === 'string' ? item.name.trim().toLowerCase() : '';
+  return (
+    products.find((p) => p.id === item.remoteId) ??
+    products.find((p) => p.name.trim().toLowerCase() === name)
+  );
 }
 
 const round = (value: number) => Math.round(value * 10000) / 10000;
@@ -77,11 +88,7 @@ function ingredientsOf(sale: Sale, products: RecipeProduct[]): Amounts {
     if (!record(item)) continue;
     const qty = Number(item.qty);
     if (!Number.isFinite(qty) || qty <= 0) continue;
-    const name = typeof item.name === 'string' ? item.name.trim().toLowerCase() : '';
-    const product =
-      products.find((p) => p.id === item.remoteId) ??
-      products.find((p) => p.name.trim().toLowerCase() === name);
-    for (const ri of product?.recipeItems ?? []) {
+    for (const ri of productOf(item, products)?.recipeItems ?? []) {
       if (!ri.ingredient || ri.quantity <= 0) continue;
       amounts.set(
         ri.ingredientId,
@@ -115,6 +122,7 @@ interface RegisterSale {
     reason: string;
     by: string;
   };
+  lines: SaleLine[];
 }
 
 @Controller('pos-registers')
@@ -175,6 +183,13 @@ export class PosRegisterController {
           method: typeof raw.method === 'string' ? raw.method : 'เงินสด',
           share: typeof raw.share === 'string' ? raw.share : undefined,
           voided,
+          lines: saleLines(
+            items,
+            Number(raw.total) || 0,
+            Number(raw.discount) || 0,
+            // itemCosts lines up with the uploaded items, which were all records.
+            raw.itemCosts,
+          ),
         });
       }
     }
@@ -216,20 +231,21 @@ export class PosRegisterController {
     };
   }
 
+  @AllowBranch()
   @Post()
   create() {
     return this.prisma.posRegister.create({ data: {}, select: { id: true } });
   }
 
+  @AllowBranch()
   @Put()
   @HttpCode(204)
   async save(
-    @Headers('authorization') authorization: string | undefined,
+    // Authorization carries the signed-in session, so the register names itself here.
+    @Headers('x-register-id') registerId: string | undefined,
     @Body() body: unknown,
   ) {
-    const id = /^Bearer ([\da-f]{8}-(?:[\da-f]{4}-){3}[\da-f]{12})$/i.exec(
-      authorization ?? '',
-    )?.[1];
+    const id = /^[\da-f]{8}-(?:[\da-f]{4}-){3}[\da-f]{12}$/i.exec(registerId ?? '')?.[0];
     if (!id) throw new NotFoundException('POS register not found');
     if (
       !record(body) ||
@@ -255,11 +271,21 @@ export class PosRegisterController {
 
       const before = bills(existing.sales);
       const after = bills(sales);
-      // Only the server says what a sale took out of stock.
+      // Only the server says what a sale took out of stock and what it cost.
       const stored = new Map<unknown, Sale>();
+      const known = new Map(
+        (Array.isArray(existing.sales) ? (existing.sales as unknown[]) : [])
+          .filter(record)
+          .map((sale) => [sale.id, sale]),
+      );
+      const fresh: Sale[] = [];
       for (const raw of sales as Sale[]) {
-        const { deducted: _ignored, ...sale } = raw;
+        const { deducted: _ignored, itemCosts: _untrusted, ...sale } = raw;
         stored.set(raw, sale);
+        const old = known.get(raw.id);
+        // A sale already received keeps its cost, or stays without one.
+        if (!old) fresh.push(raw);
+        else if (old.itemCosts !== undefined) sale.itemCosts = old.itemCosts;
       }
 
       const changed: string[] = [];
@@ -275,7 +301,7 @@ export class PosRegisterController {
 
       const stock = new Map<string, number>();
       const touched = new Set<string>();
-      if (changed.length > 0) {
+      if (changed.length > 0 || fresh.length > 0) {
         const products: RecipeProduct[] = await tx.product.findMany({
           include: {
             recipeItems: {
@@ -283,6 +309,12 @@ export class PosRegisterController {
             },
           },
         });
+        for (const raw of fresh) {
+          if (!Array.isArray(raw.items)) continue;
+          stored.get(raw)!.itemCosts = (raw.items as unknown[])
+            .filter(record)
+            .map((item) => unitCostOf(productOf(item, products)));
+        }
         for (const product of products) {
           for (const ri of product.recipeItems ?? []) {
             if (ri.ingredient) stock.set(ri.ingredientId, ri.ingredient.stockQty);

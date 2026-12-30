@@ -505,79 +505,14 @@ async function main() {
     }
   }
 
-  // 6. Roles
+  // 6. Roles. Accounts are not seeded: the first admin comes from ADMIN_USERNAME and
+  // ADMIN_PASSWORD when the API starts, and that admin creates the rest in the back office.
   const roleData = [
-    { code: 'OWNER', name: 'Owner', label: 'Owner — เจ้าของร้าน', badgeBg: '#FFF4ED', badgeColor: '#C2410C' },
-    { code: 'MANAGER', name: 'Manager', label: 'Manager — ตั้งค่าร้าน', badgeBg: '#FFF7ED', badgeColor: '#C2410C' },
-    { code: 'CASHIER', name: 'Cashier', label: 'Cashier — หน้าร้าน', badgeBg: '#F0F9FF', badgeColor: '#0369A1' },
-    { code: 'STAFF', name: 'Staff', label: 'Staff — รับออเดอร์', badgeBg: '#ECFDF5', badgeColor: '#047857' },
+    { code: 'ADMIN', name: 'Admin', label: 'Admin — ผู้ดูแลระบบ', badgeBg: '#FFF4ED', badgeColor: '#C2410C' },
+    { code: 'BRANCH', name: 'สาขา POS', label: 'สาขา POS — หน้าร้าน', badgeBg: '#F0F9FF', badgeColor: '#0369A1' },
   ];
-
-  const roles = {};
   for (const r of roleData) {
-    const saved = await prisma.role.upsert({
-      where: { code: r.code },
-      update: r,
-      create: r,
-    });
-    roles[r.code] = saved;
-  }
-
-  // 7. Users
-  const userData = [
-    {
-      name: 'สมชาย ใจดี',
-      initials: 'สช',
-      meta: 'สาขาหลัก กรุงเทพ • POS Terminal 1',
-      avatarBg: '#FFEDDC',
-      avatarColor: '#C2410C',
-      branchCode: 'HQ-BKK',
-      roleCode: 'CASHIER',
-    },
-    {
-      name: 'มะลิ รักงาน',
-      initials: 'มล',
-      meta: 'สาขาหลัก กรุงเทพ • รับออเดอร์โต๊ะ',
-      avatarBg: '#ECFDF5',
-      avatarColor: '#047857',
-      branchCode: 'HQ-BKK',
-      roleCode: 'STAFF',
-    },
-    {
-      name: 'สุดา พูนสุข',
-      initials: 'สด',
-      meta: 'ดูแลทั้ง 3 สาขา • Web Config Back-Office',
-      avatarBg: '#FEF3C7',
-      avatarColor: '#B45309',
-      branchCode: 'HQ-BKK',
-      roleCode: 'MANAGER',
-    },
-    {
-      name: 'ธนา เจริญสุข',
-      initials: 'ธน',
-      meta: 'สาขาชลบุรี (บางแสน) • POS Terminal 1',
-      avatarBg: '#F0F9FF',
-      avatarColor: '#0369A1',
-      branchCode: 'BR-CBR',
-      roleCode: 'CASHIER',
-    },
-  ];
-
-  for (const u of userData) {
-    const { branchCode, roleCode, ...rest } = u;
-    await prisma.user.upsert({
-      where: { name: u.name },
-      update: {
-        ...rest,
-        branchId: branches[branchCode]?.id ?? null,
-        roleId: roles[roleCode].id,
-      },
-      create: {
-        ...rest,
-        branchId: branches[branchCode]?.id ?? null,
-        roleId: roles[roleCode].id,
-      },
-    });
+    await prisma.role.upsert({ where: { code: r.code }, update: r, create: r });
   }
 
   await addMenuImages(prisma);

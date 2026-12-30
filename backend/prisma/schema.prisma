@@ -56,6 +56,8 @@ model Ingredient {
   unit        String       @default("g")
   unitCost    Float        @default(0)
   stockQty    Float        @default(0)
+  // Warn at or below this; null means no warning.
+  minQty      Float?
   isActive    Boolean      @default(true)
   recipeItems RecipeItem[]
   createdAt   DateTime     @default(now())
@@ -135,6 +137,10 @@ model User {
   avatarBg    String
   avatarColor String
   isActive    Boolean  @default(true)
+  // Null for people who are listed but cannot sign in.
+  username     String?   @unique
+  passwordHash String?
+  sessions     Session[]
   branchId    String?
   branch      Branch?  @relation(fields: [branchId], references: [id], onDelete: SetNull)
   roleId      String
@@ -143,4 +149,15 @@ model User {
   updatedAt   DateTime @updatedAt
 
   @@map("users")
+}
+
+// id is the SHA-256 of the token, so a leaked table cannot be used to sign in.
+model Session {
+  id        String    @id
+  userId    String
+  user      User      @relation(fields: [userId], references: [id], onDelete: Cascade)
+  expiresAt DateTime?
+  createdAt DateTime  @default(now())
+
+  @@map("sessions")
 }

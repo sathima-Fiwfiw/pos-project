@@ -1,5 +1,6 @@
 import { catalog as staticCatalog, categories as staticCategories, categoryOf as staticCategoryOf } from "./catalog";
 import type { Line } from "./model";
+import { authFetch } from "./session";
 
 export const API_BASE = (
   process.env.EXPO_PUBLIC_API_URL || "http://localhost:3000"
@@ -116,10 +117,10 @@ function inferIconId(category: string): number {
 
 export async function fetchLiveCatalog(): Promise<LiveCatalog> {
   const [catRes, prodRes] = await Promise.all([
-    fetch(`${API_BASE}/categories`, {
+    authFetch(`${API_BASE}/categories`, {
       headers: { Accept: "application/json", "Cache-Control": "no-cache" },
     }),
-    fetch(`${API_BASE}/products`, {
+    authFetch(`${API_BASE}/products`, {
       headers: { Accept: "application/json", "Cache-Control": "no-cache" },
     }),
   ]);
@@ -227,7 +228,7 @@ export type LiveStore = {
 };
 
 export async function fetchLiveStores(): Promise<LiveStore[]> {
-  const res = await fetch(`${API_BASE}/stores`, {
+  const res = await authFetch(`${API_BASE}/stores`, {
     headers: { Accept: "application/json", "Cache-Control": "no-cache" },
   });
   if (!res.ok) {
@@ -241,7 +242,7 @@ export async function setStoreOpen(
   storeId: string,
   isOpen: boolean,
 ): Promise<void> {
-  const res = await fetch(`${API_BASE}/stores/${encodeURIComponent(storeId)}`, {
+  const res = await authFetch(`${API_BASE}/stores/${encodeURIComponent(storeId)}`, {
     method: "PATCH",
     headers: {
       "Content-Type": "application/json",
@@ -258,7 +259,7 @@ export async function setProductAvailability(
   remoteId: string,
   isAvailable: boolean,
 ): Promise<void> {
-  const res = await fetch(`${API_BASE}/products/${encodeURIComponent(remoteId)}`, {
+  const res = await authFetch(`${API_BASE}/products/${encodeURIComponent(remoteId)}`, {
     method: "PATCH",
     headers: {
       "Content-Type": "application/json",
