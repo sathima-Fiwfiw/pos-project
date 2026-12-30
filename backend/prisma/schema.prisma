@@ -144,3 +144,16 @@ model User {
 
   @@map("users")
 }
+
+// Goods received. Name and unit are copied so the record outlives the ingredient.
+model StockReceipt {
+  id           String   @id @default(cuid())
+  ingredientId String
+  name         String
+  unit         String
+  quantity     Float
+  totalCost    Float
+  createdAt    DateTime @default(now())
+
+  @@map("stock_receipts")
+}

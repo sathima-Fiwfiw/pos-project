@@ -3,6 +3,7 @@ import test from 'node:test';
 import * as XLSX from 'xlsx';
 import {
   formatAmount,
+  parseReceiptsSheet,
   formatUnitCost,
   switchUnit,
   parseIngredientsSheet,
@@ -210,3 +211,28 @@ test('switching unit keeps the same quantity, and large stock reads in kg', () =
   assert.equal(formatAmount(2500, 'g'), '2.5 kg');
   assert.equal(formatAmount(800, 'ml'), '800 ml');
 });
+
+test('reads a delivery sheet, converting units and naming bad rows', () => {
+  const workbook = XLSX.utils.book_new();
+  XLSX.utils.book_append_sheet(
+    workbook,
+    XLSX.utils.aoa_to_sheet([
+      ['วัตถุดิบ', 'จำนวน', 'หน่วย', 'ราคารวม'],
+      ['หมู', 5, 'kg', 750],
+      ['หมู', 1, 'ml', 10],
+      ['ไม่มี', 1, '', 10],
+    ]),
+    'รับของ'
+  );
+  const rows = parseReceiptsSheet(workbook, 'รับของ', [{ id: 'p', name: 'หมู', unit: 'g' }]);
+  assert.deepEqual(rows[0].data, {
+    ingredientId: 'p',
+    name: 'หมู',
+    quantity: 5000,
+    unit: 'g',
+    totalCost: 750,
+  });
+  assert.equal(rows[0].error, undefined);
+  assert.ok(rows[1].error && rows[2].error);
+});
+

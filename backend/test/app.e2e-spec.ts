@@ -19,6 +19,7 @@ const fakeModel = () => ({
 
 const fakePrisma = () => ({
   category: fakeModel(),
+  stockReceipt: fakeModel(),
   product: fakeModel(),
   ingredient: fakeModel(),
   recipeItem: fakeModel(),
@@ -274,10 +275,34 @@ describe('POS API (e2e)', () => {
 
     // 1,000 g at 0.15 in stock, then 1,000 g bought for 180 baht
     prisma.ingredient.findUnique.mockResolvedValueOnce({ id: 'i1', stockQty: 1000, unitCost: 0.15 });
+    expect(prisma.stockReceipt.create).not.toHaveBeenCalled();
     await http().post('/ingredients/i1/receive').send({ quantity: 1000, totalCost: 180 }).expect(201);
+    expect(prisma.stockReceipt.create).toHaveBeenCalledWith({
+      data: expect.objectContaining({ ingredientId: 'i1', quantity: 1000, totalCost: 180 }),
+    });
     expect(prisma.ingredient.update).toHaveBeenCalledWith({
       where: { id: 'i1' },
       data: { stockQty: 2000, unitCost: 0.165 },
+    });
+  });
+
+  it('POST /ingredients/receive takes a whole delivery and rejects it whole', async () => {
+    const good = { ingredientId: 'i1', quantity: 10, totalCost: 20 };
+    await http().post('/ingredients/receive').send({ items: [] }).expect(400);
+    await http()
+      .post('/ingredients/receive')
+      .send({ items: [good, { ...good, quantity: 0 }] })
+      .expect(400);
+    expect(prisma.stockReceipt.create).not.toHaveBeenCalled();
+
+    prisma.ingredient.findUnique
+      .mockResolvedValueOnce({ id: 'i1', stockQty: 0, unitCost: 0 })
+      .mockResolvedValueOnce({ id: 'i1', stockQty: 10, unitCost: 2 });
+    await http().post('/ingredients/receive').send({ items: [good, good] }).expect(201);
+    expect(prisma.stockReceipt.create).toHaveBeenCalledTimes(2);
+    expect(prisma.ingredient.update).toHaveBeenLastCalledWith({
+      where: { id: 'i1' },
+      data: { stockQty: 20, unitCost: 2 },
     });
   });
 
@@ -837,6 +862,14 @@ describe('POS API (e2e)', () => {
     expect(stock).toBe(6);
     await put([{ ...rest, ...voided }, { ...second, ...voided }]);
     expect(stock).toBe(10);
+
+    // The sales report counts a shared bill's food once.
+    await put([rest, second]);
+    prisma.posRegister.findMany.mockResolvedValueOnce([
+      { id: regId, book: { bills: {} }, sales: saved, updatedAt: new Date() },
+    ]);
+    const report = await http().get('/pos-registers/sales').expect(200);
+    expect(report.body.sales.filter((s: { countsItems: boolean }) => s.countsItems)).toHaveLength(1);
   });
 
   it('POST/PATCH/DELETE /stores handles creation with initial tables, duplicate code 409, rate validation, and last-store protection', async () => {

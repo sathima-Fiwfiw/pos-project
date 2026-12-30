@@ -1,6 +1,7 @@
 import { useCallback, useEffect, useMemo, useState } from 'react';
 import {
   CheckCircleIcon,
+  RefreshIcon,
   CloseIcon,
   DollarIcon,
   SearchIcon,
@@ -11,6 +12,8 @@ import { Pagination } from '../../components/Pagination/Pagination';
 import { usePagination } from '../../lib/usePagination';
 import { toLocalDateKey } from '../../lib/date';
 import { DateRangePicker, type DateRange } from './DateRangePicker';
+import { exportSales } from '../../lib/salesExport';
+import { BestSellers } from './BestSellers';
 import './SalesPage.css';
 
 interface SaleItem {
@@ -22,6 +25,7 @@ interface SaleItem {
 }
 
 interface SaleRecord {
+  countsItems: boolean;
   id: string;
   registerId: string;
   time: number;
@@ -71,6 +75,7 @@ export function SalesPage() {
   const [overview, setOverview] = useState<SalesOverviewResponse | null>(null);
   const [loading, setLoading] = useState(true);
   const [loadError, setLoadError] = useState<string | null>(null);
+  const [view, setView] = useState<'bills' | 'best'>('bills');
   const [searchQuery, setSearchQuery] = useState('');
   const [statusFilter, setStatusFilter] = useState<'ALL' | 'PAID' | 'VOID'>('ALL');
   const [dateRange, setDateRange] = useState<DateRange>(() => {
@@ -234,8 +239,28 @@ export function SalesPage() {
         </div>
       )}
 
+      <div className="sales-views">
+        {(
+          [
+            ['bills', 'ประวัติบิล'],
+            ['best', 'เมนูขายดี'],
+          ] as const
+        ).map(([id, label]) => (
+          <button
+            key={id}
+            type="button"
+            className={`btn ${view === id ? 'btn--primary' : 'btn--secondary'}`}
+            aria-pressed={view === id}
+            onClick={() => setView(id)}
+          >
+            {label}
+          </button>
+        ))}
+      </div>
+
       <div className="products-toolbar">
         <div className="products-toolbar__left">
+          {view === 'bills' && (
           <div className="search-box products-search">
             <SearchIcon size={16} className="search-box__icon" />
             <input
@@ -250,6 +275,7 @@ export function SalesPage() {
               }}
             />
           </div>
+          )}
 
           <DateRangePicker
             value={dateRange}
@@ -259,6 +285,7 @@ export function SalesPage() {
             }}
           />
 
+          {view === 'bills' && (
           <select
             className="filter-select"
             aria-label="กรองตามสถานะบิล"
@@ -272,21 +299,42 @@ export function SalesPage() {
             <option value="PAID">ชำระแล้ว</option>
             <option value="VOID">ยกเลิก (Void)</option>
           </select>
+          )}
         </div>
 
-        <button
-          type="button"
-          className="btn btn--secondary"
-          onClick={() => void fetchSales()}
-        >
-          รีเฟรชยอดขาย
-        </button>
+        <div className="sales-views">
+          <button
+            type="button"
+            className="btn btn--success"
+            disabled={loading || dateFilteredSales.length === 0}
+            onClick={() =>
+              exportSales(
+                filteredSales,
+                dateFilteredSales,
+                formatTableLabel,
+                `sales-${dateRange ? `${dateRange.from}_${dateRange.to}` : 'all'}.xlsx`
+              )
+            }
+          >
+            Export Excel
+          </button>
+          <button
+            type="button"
+            className="btn btn--secondary"
+            onClick={() => void fetchSales()}
+          >
+            <RefreshIcon />
+            <span>รีเฟรชยอดขาย</span>
+          </button>
+        </div>
       </div>
 
       {loading ? (
         <div className="card loading-state" role="status">
           กำลังโหลดยอดขายและประวัติบิลจากฐานข้อมูล...
         </div>
+      ) : view === 'best' ? (
+        <BestSellers sales={dateFilteredSales} />
       ) : (
         <section className="card" aria-label="ตารางประวัติบิลขาย">
           <div className="categories-table-wrap">

@@ -23,6 +23,12 @@ export interface SaveIngredientInput {
   isActive?: boolean;
 }
 
+export interface ReceiveLine {
+  ingredientId?: string;
+  quantity?: number;
+  totalCost?: number;
+}
+
 @Injectable()
 export class IngredientsService {
   constructor(private readonly prisma: PrismaService) {}
@@ -143,33 +149,72 @@ export class IngredientsService {
 
   /** Goods received: add the quantity and re-average the cost per unit over all stock on hand. */
   async receive(id: string, input: { quantity?: number; totalCost?: number }) {
-    const quantity = input?.quantity;
-    const totalCost = input?.totalCost;
-    if (typeof quantity !== 'number' || !Number.isFinite(quantity) || quantity <= 0) {
-      throw new BadRequestException('จำนวนที่รับต้องมากกว่า 0');
+    return this.receiveMany([{ ...input, ingredientId: id }]);
+  }
+
+  /** One delivery: every line is saved, or none is. */
+  async receiveMany(lines: ReceiveLine[]) {
+    if (!Array.isArray(lines) || lines.length === 0 || lines.length > 500) {
+      throw new BadRequestException('กรุณาระบุรายการรับของ 1-500 รายการ');
     }
-    if (typeof totalCost !== 'number' || !Number.isFinite(totalCost) || totalCost < 0) {
-      throw new BadRequestException('ราคารวมต้องไม่ติดลบ');
+    for (const line of lines) {
+      const { ingredientId, quantity, totalCost } = line ?? {};
+      if (typeof ingredientId !== 'string' || !ingredientId) {
+        throw new BadRequestException('ไม่ได้ระบุวัตถุดิบ');
+      }
+      if (typeof quantity !== 'number' || !Number.isFinite(quantity) || quantity <= 0) {
+        throw new BadRequestException('จำนวนที่รับต้องมากกว่า 0');
+      }
+      if (typeof totalCost !== 'number' || !Number.isFinite(totalCost) || totalCost < 0) {
+        throw new BadRequestException('ราคารวมต้องไม่ติดลบ');
+      }
     }
 
     // Same lock as sale uploads, so a sale cannot overwrite the received stock.
-    await this.prisma.$transaction(async (tx) => {
-      await tx.$executeRaw`SELECT pg_advisory_xact_lock(hashtext('pos-stock'))`;
-      const current = await tx.ingredient.findUnique({ where: { id } });
-      if (!current) throw new NotFoundException('ไม่พบวัตถุดิบ');
+    await this.prisma.$transaction(
+      async (tx) => {
+        await tx.$executeRaw`SELECT pg_advisory_xact_lock(hashtext('pos-stock'))`;
+        // In order, so the same ingredient on two lines builds on itself.
+        for (const line of lines) {
+          const id = line.ingredientId as string;
+          const quantity = line.quantity as number;
+          const totalCost = line.totalCost as number;
+          const current = await tx.ingredient.findUnique({ where: { id } });
+          if (!current) throw new NotFoundException('ไม่พบวัตถุดิบ');
 
-      const stockQty = current.stockQty + quantity;
-      const unitCost = (current.stockQty * current.unitCost + totalCost) / stockQty;
-      await tx.ingredient.update({
-        where: { id },
-        data: {
-          stockQty: Math.round(stockQty * 1e6) / 1e6,
-          unitCost: Math.round(unitCost * 1e6) / 1e6,
-        },
-      });
-    });
+          const stockQty = current.stockQty + quantity;
+          const unitCost = (current.stockQty * current.unitCost + totalCost) / stockQty;
+          await tx.ingredient.update({
+            where: { id },
+            data: {
+              stockQty: Math.round(stockQty * 1e6) / 1e6,
+              unitCost: Math.round(unitCost * 1e6) / 1e6,
+            },
+          });
+          await tx.stockReceipt.create({
+            data: {
+              ingredientId: id,
+              name: current.name,
+              unit: current.unit,
+              quantity,
+              totalCost,
+            },
+          });
+        }
+      },
+      // A 500-line delivery takes longer than the 5 second default.
+      { timeout: 30_000 },
+    );
 
     return this.findAll();
+  }
+
+  // shortcut: newest 500 only; page on the server once a shop passes that.
+  findReceipts() {
+    return this.prisma.stockReceipt.findMany({
+      orderBy: { createdAt: 'desc' },
+      take: 500,
+    });
   }
 
   async remove(id: string) {

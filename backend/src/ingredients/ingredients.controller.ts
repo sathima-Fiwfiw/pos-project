@@ -2,6 +2,7 @@ import { Body, Controller, Delete, Get, Param, Patch, Post } from '@nestjs/commo
 import { ApiTags } from '@nestjs/swagger';
 import {
   IngredientsService,
+  type ReceiveLine,
   type SaveIngredientInput,
 } from './ingredients.service.js';
 
@@ -15,9 +16,19 @@ export class IngredientsController {
     return this.ingredientsService.findAll();
   }
 
+  @Get('receipts')
+  findReceipts() {
+    return this.ingredientsService.findReceipts();
+  }
+
   @Post('import')
   importBulk(@Body() body: { items: SaveIngredientInput[] }) {
     return this.ingredientsService.importBulk(body?.items ?? []);
+  }
+
+  @Post('receive')
+  receiveMany(@Body() body: { items: ReceiveLine[] }) {
+    return this.ingredientsService.receiveMany(body?.items);
   }
 
   @Post(':id/receive')

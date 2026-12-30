@@ -23,6 +23,10 @@ interface ExcelImportModalProps<T> {
   onDownloadTemplate: () => void;
   onImport: (validItems: T[]) => Promise<void>;
   onClose: () => void;
+  // Refuse the whole file while any row is wrong, instead of skipping it.
+  requireAll?: boolean;
+  // Shown above the file picker.
+  intro?: ReactNode;
 }
 
 export function ExcelImportModal<T>({
@@ -34,6 +38,8 @@ export function ExcelImportModal<T>({
   onDownloadTemplate,
   onImport,
   onClose,
+  requireAll = false,
+  intro,
 }: ExcelImportModalProps<T>) {
   const [fileName, setFileName] = useState<string | null>(null);
   const [workbook, setWorkbook] = useState<XLSX.WorkBook | null>(null);
@@ -49,6 +55,7 @@ export function ExcelImportModal<T>({
 
   const validRows = rows.filter((r) => !r.error);
   const invalidCount = rows.length - validRows.length;
+  const blocked = validRows.length === 0 || (requireAll && invalidCount > 0);
 
   const resetAndClose = () => {
     if (submitting) return;
@@ -113,7 +120,7 @@ export function ExcelImportModal<T>({
   };
 
   const handleConfirmImport = async () => {
-    if (validRows.length === 0 || submitting) return;
+    if (blocked || submitting) return;
     setSubmitting(true);
     setParseError(null);
     try {
@@ -170,6 +177,7 @@ export function ExcelImportModal<T>({
         </div>
 
         <div className="excel-modal__body">
+          {intro}
           <input
             ref={fileInputRef}
             type="file"
@@ -240,7 +248,9 @@ export function ExcelImportModal<T>({
                 </span>
                 {invalidCount > 0 && (
                   <span className="excel-summary__err">
-                    ข้าม {invalidCount} แถวที่ข้อมูลไม่ครบ
+                    {requireAll
+                      ? `ผิด ${invalidCount} แถว แก้ในไฟล์ก่อนจึงนำเข้าได้`
+                      : `ข้าม ${invalidCount} แถวที่ข้อมูลไม่ครบ`}
                   </span>
                 )}
               </div>
@@ -324,7 +334,7 @@ export function ExcelImportModal<T>({
           <button
             type="button"
             className="btn btn--success"
-            disabled={validRows.length === 0 || submitting}
+            disabled={blocked || submitting}
             onClick={() => void handleConfirmImport()}
           >
             {submitting

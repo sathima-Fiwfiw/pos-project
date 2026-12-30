@@ -1,5 +1,5 @@
 import { useMemo, useState } from 'react';
-import { CloseIcon, PlusIcon, SearchIcon, UploadIcon } from '../../components/Icons';
+import { CloseIcon, PlusIcon, RefreshIcon, SearchIcon, UploadIcon } from '../../components/Icons';
 import {
   ExcelImportModal,
   type ExcelColumn,
@@ -7,6 +7,9 @@ import {
 import {
   baseUnit,
   downloadIngredientsTemplate,
+  downloadReceiptsTemplate,
+  parseReceiptsSheet,
+  type ReceiptRow,
   formatAmount,
   formatUnitCost,
   parseIngredientsSheet,
@@ -20,6 +23,7 @@ import { Pagination } from '../../components/Pagination/Pagination';
 import { usePagination } from '../../lib/usePagination';
 import type { Ingredient, MenuRecipe } from '../../types/recipe';
 import { ReceiveModal } from './ReceiveModal';
+import { ReceiptsModal } from './ReceiptsModal';
 
 interface IngredientsTabProps {
   ingredients: Ingredient[];
@@ -31,9 +35,26 @@ interface IngredientsTabProps {
     quantity: number,
     totalCost: number
   ) => Promise<void>;
+  onReceiveMany: (rows: ReceiptRow[]) => Promise<void>;
   onImportIngredients: (items: ImportedIngredientRow[]) => Promise<void>;
   onRefresh: () => void;
 }
+
+const RECEIPT_EXCEL_COLUMNS: ExcelColumn<ReceiptRow>[] = [
+  { key: 'name', label: 'วัตถุดิบ', render: (r) => r.name },
+  {
+    key: 'quantity',
+    label: 'รับเพิ่ม',
+    align: 'right',
+    render: (r) => (r.quantity > 0 ? formatAmount(r.quantity, r.unit) : '—'),
+  },
+  {
+    key: 'totalCost',
+    label: 'ราคารวม',
+    align: 'right',
+    render: (r) => (r.totalCost >= 0 ? `฿${r.totalCost.toLocaleString()}` : '—'),
+  },
+];
 
 const UNIT_OPTIONS = ['g', 'kg', 'ml', 'L', 'ชุด', 'ฟอง', 'ชิ้น'];
 
@@ -61,11 +82,14 @@ export function IngredientsTab({
   onSaveIngredient,
   onDeleteIngredient,
   onReceiveIngredient,
+  onReceiveMany,
   onImportIngredients,
   onRefresh,
 }: IngredientsTabProps) {
   const [searchQuery, setSearchQuery] = useState('');
-  const [importOpen, setImportOpen] = useState(false);
+  // null while closed. One adds to stock, the other rewrites the ingredient list.
+  const [importMode, setImportMode] = useState<'receive' | 'ingredients' | null>(null);
+  const [receiptsOpen, setReceiptsOpen] = useState(false);
   const [receiveTarget, setReceiveTarget] = useState<Ingredient | null>(null);
   const [deleteTarget, setDeleteTarget] = useState<Ingredient | null>(null);
   const [drawerOpen, setDrawerOpen] = useState(false);
@@ -181,6 +205,27 @@ export function IngredientsTab({
     }
   };
 
+  const importChoice = (
+    <div className="import-choice" role="group" aria-label="ไฟล์นี้ใช้ทำอะไร">
+      {(
+        [
+          ['receive', 'รับของเข้า (บวกสต็อกเพิ่ม)'],
+          ['ingredients', 'เพิ่ม/แก้วัตถุดิบ (ตั้งสต็อกใหม่)'],
+        ] as const
+      ).map(([mode, label]) => (
+        <button
+          key={mode}
+          type="button"
+          className={`btn ${importMode === mode ? 'btn--primary' : 'btn--secondary'}`}
+          aria-pressed={importMode === mode}
+          onClick={() => setImportMode(mode)}
+        >
+          {label}
+        </button>
+      ))}
+    </div>
+  );
+
   return (
     <div className="ingredients-tab">
       <div className="action-row">
@@ -210,12 +255,20 @@ export function IngredientsTab({
             className="btn btn--secondary"
             onClick={onRefresh}
           >
+            <RefreshIcon />
             <span>รีเฟรชสต็อก</span>
           </button>
           <button
             type="button"
             className="btn btn--secondary"
-            onClick={() => setImportOpen(true)}
+            onClick={() => setReceiptsOpen(true)}
+          >
+            <span>ประวัติรับของ</span>
+          </button>
+          <button
+            type="button"
+            className="btn btn--success"
+            onClick={() => setImportMode('receive')}
           >
             <UploadIcon size={16} />
             <span>นำเข้า Excel</span>
@@ -509,16 +562,36 @@ export function IngredientsTab({
           onClose={() => setReceiveTarget(null)}
         />
       )}
-      <ExcelImportModal
-        isOpen={importOpen}
-        title="นำเข้าวัตถุดิบจาก Excel"
-        columns={INGREDIENT_EXCEL_COLUMNS}
-        pickDefaultSheet={pickDefaultIngredientSheet}
-        parseSheet={parseIngredientsSheet}
-        onDownloadTemplate={downloadIngredientsTemplate}
-        onImport={onImportIngredients}
-        onClose={() => setImportOpen(false)}
-      />
+      {receiptsOpen && <ReceiptsModal onClose={() => setReceiptsOpen(false)} />}
+      {importMode === 'receive' && (
+        <ExcelImportModal
+          key="receive"
+          isOpen
+          title="นำเข้าจาก Excel"
+          intro={importChoice}
+          columns={RECEIPT_EXCEL_COLUMNS}
+          pickDefaultSheet={(names) => names.find((n) => n.includes('รับ')) ?? names[0]}
+          parseSheet={(workbook, sheet) => parseReceiptsSheet(workbook, sheet, ingredients)}
+          onDownloadTemplate={() => downloadReceiptsTemplate(ingredients)}
+          onImport={onReceiveMany}
+          onClose={() => setImportMode(null)}
+          requireAll
+        />
+      )}
+      {importMode === 'ingredients' && (
+        <ExcelImportModal
+          key="ingredients"
+          isOpen
+          title="นำเข้าจาก Excel"
+          intro={importChoice}
+          columns={INGREDIENT_EXCEL_COLUMNS}
+          pickDefaultSheet={pickDefaultIngredientSheet}
+          parseSheet={parseIngredientsSheet}
+          onDownloadTemplate={downloadIngredientsTemplate}
+          onImport={onImportIngredients}
+          onClose={() => setImportMode(null)}
+        />
+      )}
     </div>
   );
 }

@@ -636,3 +636,15 @@
   font-size: var(--text-sm);
   color: var(--color-text-muted);
 }
+
+.modal-card.receipts-card {
+  max-width: 760px;
+  max-height: 90vh;
+  overflow-y: auto;
+}
+
+.import-choice {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 8px;
+}

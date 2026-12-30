@@ -110,6 +110,8 @@ interface RegisterSale {
   discount: number;
   method: string;
   share?: string;
+  // False when another sale of the same bill already stands for its food.
+  countsItems: boolean;
   voided?: {
     time: number;
     reason: string;
@@ -140,6 +142,7 @@ export class PosRegisterController {
       }
 
       if (!Array.isArray(reg.sales)) continue;
+      const counted = new Set<unknown>(bills(reg.sales).values());
       for (const raw of reg.sales) {
         if (!record(raw) || typeof raw.id !== 'string') continue;
         const items: RegisterSaleItem[] = Array.isArray(raw.items)
@@ -175,6 +178,7 @@ export class PosRegisterController {
           method: typeof raw.method === 'string' ? raw.method : 'เงินสด',
           share: typeof raw.share === 'string' ? raw.share : undefined,
           voided,
+          countsItems: counted.has(raw),
         });
       }
     }

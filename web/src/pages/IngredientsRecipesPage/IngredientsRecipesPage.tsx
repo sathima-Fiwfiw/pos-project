@@ -5,6 +5,7 @@ import type {
   ImportedRecipeRow,
 } from '../../lib/excel';
 import type { Ingredient, MenuRecipe, RecipeItem } from '../../types/recipe';
+import type { ReceiptRow } from '../../lib/excel';
 import { IngredientsTab } from './IngredientsTab';
 import { RecipesTab } from './RecipesTab';
 import './IngredientsRecipesPage.css';
@@ -97,6 +98,18 @@ export function IngredientsRecipesPage({
         ? `เพิ่มวัตถุดิบ "${ingredient.name}" ลงฐานข้อมูลแล้ว`
         : `บันทึกวัตถุดิบ "${ingredient.name}" แล้ว`
     );
+  };
+
+  const handleReceiveMany = async (rows: ReceiptRow[]) => {
+    const updated = await api.post<Ingredient[]>('/ingredients/receive', {
+      items: rows.map(({ ingredientId, quantity, totalCost }) => ({
+        ingredientId,
+        quantity,
+        totalCost,
+      })),
+    });
+    setIngredients(updated);
+    showToast(`รับของเข้าสต็อก ${rows.length} รายการแล้ว`);
   };
 
   const handleReceiveIngredient = async (
@@ -224,6 +237,7 @@ export function IngredientsRecipesPage({
           recipes={recipes}
           onSaveIngredient={handleSaveIngredient}
           onReceiveIngredient={handleReceiveIngredient}
+          onReceiveMany={handleReceiveMany}
           onDeleteIngredient={handleDeleteIngredient}
           onImportIngredients={handleImportIngredients}
           onRefresh={() => void fetchAll()}
