@@ -141,10 +141,10 @@ export function Sidebar({
         <div className="sidebar__footer">
           <div className="sidebar__owner-card">
             <div className="sidebar__owner-avatar" aria-hidden="true">
-              สม
+              O
             </div>
             <div className="sidebar__owner-info">
-              <div className="sidebar__owner-name">คุณสมศักดิ์ (Owner)</div>
+              <div className="sidebar__owner-name">เจ้าของร้าน (Owner)</div>
             </div>
           </div>
         </div>

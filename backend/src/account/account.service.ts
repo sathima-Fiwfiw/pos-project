@@ -1,6 +1,10 @@
 import { Injectable } from '@nestjs/common';
 import { PrismaService } from '../prisma/prisma.service.js';
 
+// shortcut: these seeded branches are hidden because the menu data is Bangkok's; remove when they get their own menu.
+// Hide by name of the branch to drop, not by the one to keep, so new stores still show.
+export const HIDDEN_BRANCH_CODES = ['BR-CBR', 'BR-CNX'];
+
 @Injectable()
 export class AccountService {
   constructor(private readonly prisma: PrismaService) {}
@@ -8,10 +12,14 @@ export class AccountService {
   async getOverview() {
     const [branches, users] = await Promise.all([
       this.prisma.branch.findMany({
+        where: { code: { notIn: HIDDEN_BRANCH_CODES } },
         orderBy: { createdAt: 'asc' },
         include: { _count: { select: { users: true } } },
       }),
       this.prisma.user.findMany({
+        where: {
+          OR: [{ branchId: null }, { branch: { code: { notIn: HIDDEN_BRANCH_CODES } } }],
+        },
         orderBy: { createdAt: 'asc' },
         include: { role: true, branch: true },
       }),

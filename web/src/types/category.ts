@@ -45,8 +45,6 @@ export const BADGE_COLORS: BadgeColorOption[] = [
 
 export const BRANCH_OPTIONS: BranchOption[] = [
   { id: 'main-bkk', name: 'สาขาหลัก — กรุงเทพ' },
-  { id: 'chonburi', name: 'สาขาชลบุรี (บางแสน)' },
-  { id: 'chiangmai', name: 'สาขาเชียงใหม่ (นิมมาน)' },
 ];
 
 export const INITIAL_CATEGORIES: Category[] = [
