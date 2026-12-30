@@ -46,7 +46,7 @@ function grid(width: number, minimum: number, limit: number) {
 // `large` is the cashier's choice of bigger pictures, so fewer cards per row.
 export function menuGrid(width: number, fontScale = 1, large = false) {
   const minimum = large ? 260 : width < 480 ? 136 : 166;
-  const metrics = grid(width, minimum * Math.max(1, fontScale), 6);
+  const metrics = grid(width, minimum * Math.max(1, fontScale), 5);
   const imageHeight = Math.max(
     88,
     Math.min(

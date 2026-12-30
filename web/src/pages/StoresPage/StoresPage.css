@@ -268,3 +268,23 @@
   font-size: var(--text-sm);
   font-weight: 500;
 }
+
+.table-card__pick {
+  width: 24px;
+  height: 24px;
+  accent-color: var(--color-danger);
+  cursor: pointer;
+}
+
+.tables-toolbar .btn:disabled {
+  opacity: 0.5;
+  cursor: not-allowed;
+}
+
+.tables-toolbar--picking {
+  position: sticky;
+  top: 0;
+  z-index: 5;
+  padding: 10px 0;
+  background: var(--color-bg-canvas);
+}

@@ -71,3 +71,8 @@ test("large menu cards give bigger pictures and still fit", () => {
     assert.ok(columns >= 1 && tile * columns + gap * (columns - 1) + padding * 2 <= w);
   }
 });
+
+test("a computer screen shows at most five menu cards per row", () => {
+  assert.equal(menuGrid(workspace(1536, 730).menuWidth).columns, 5);
+  assert.equal(menuGrid(workspace(2560, 1300).menuWidth).columns, 5);
+});

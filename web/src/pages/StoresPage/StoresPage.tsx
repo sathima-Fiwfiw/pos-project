@@ -84,6 +84,11 @@ export function StoresPage({
   const [bulkPrefix, setBulkPrefix] = useState('');
   const [bulkError, setBulkError] = useState<string | null>(null);
 
+  // Delete several tables: null while not choosing; tied to the store it started on.
+  const [picking, setPicking] = useState<{ storeId: string; ids: string[] } | null>(null);
+  const [confirmPicked, setConfirmPicked] = useState(false);
+  const [deletingPicked, setDeletingPicked] = useState(false);
+
   // Delete confirmations
   const [deleteTableTarget, setDeleteTableTarget] = useState<DiningTableItem | null>(null);
   const [deleteStoreTarget, setDeleteStoreTarget] = useState<StoreItem | null>(null);
@@ -172,6 +177,38 @@ export function StoresPage({
 
   const tables = activeStore?.tables ?? [];
   const deleteLocked = activeStore?.status === 'active' && activeStore.isOpen;
+  // Leaving the store, or the POS opening it, ends the choosing.
+  const selecting = !deleteLocked && !!picking && picking.storeId === activeStore?.id;
+  const picked = selecting ? tables.filter((t) => picking.ids.includes(t.id)) : [];
+
+  const setPickedIds = (ids: string[]) => {
+    if (activeStore) setPicking({ storeId: activeStore.id, ids });
+  };
+
+  // The API removes one table per request, so stop at the first failure and say how far it got.
+  const handleDeletePicked = async () => {
+    if (!activeStore) return;
+    setDeletingPicked(true);
+    let done = 0;
+    let failure = '';
+    for (const table of picked) {
+      try {
+        applyStores(
+          await api.delete<StoreItem[]>(`/stores/${activeStore.id}/tables/${table.id}`)
+        );
+        done += 1;
+      } catch (err) {
+        failure = err instanceof Error ? err.message : 'ไม่สามารถลบโต๊ะได้';
+        break;
+      }
+    }
+    setDeletingPicked(false);
+    setConfirmPicked(false);
+    setPicking(null);
+    showToast(
+      failure ? `ลบได้ ${done} จาก ${picked.length} โต๊ะ: ${failure}` : `ลบ ${done} โต๊ะแล้ว`
+    );
+  };
 
   const tableStats = useMemo(() => {
     const list = activeStore?.tables ?? [];
@@ -524,8 +561,52 @@ export function StoresPage({
                     </div>
                   </div>
 
-                  <div className="products-toolbar tables-toolbar">
+                  <div
+                    className={`products-toolbar tables-toolbar ${
+                      selecting ? 'tables-toolbar--picking' : ''
+                    }`}
+                  >
                     <div className="toolbar-actions">
+                      {selecting ? (
+                        <>
+                          <button
+                            type="button"
+                            className="btn btn--secondary"
+                            onClick={() =>
+                              setPickedIds(
+                                picked.length === tables.length ? [] : tables.map((t) => t.id)
+                              )
+                            }
+                          >
+                            {picked.length === tables.length ? 'ไม่เลือกเลย' : 'เลือกทั้งหมด'}
+                          </button>
+                          <button
+                            type="button"
+                            className="btn btn--secondary"
+                            onClick={() => setPicking(null)}
+                          >
+                            ยกเลิก
+                          </button>
+                          <button
+                            type="button"
+                            className="btn btn--danger"
+                            disabled={picked.length === 0}
+                            onClick={() => setConfirmPicked(true)}
+                          >
+                            ลบที่เลือก ({picked.length})
+                          </button>
+                        </>
+                      ) : (
+                        <>
+                      <button
+                        type="button"
+                        className="btn btn--secondary"
+                        disabled={deleteLocked || tables.length === 0}
+                        aria-describedby={deleteLocked ? 'delete-table-locked' : undefined}
+                        onClick={() => setPickedIds([])}
+                      >
+                        <span>ลบหลายโต๊ะ</span>
+                      </button>
                       <button
                         type="button"
                         className="btn btn--secondary"
@@ -546,6 +627,8 @@ export function StoresPage({
                         <PlusIcon size={16} />
                         <span>เพิ่มโต๊ะ</span>
                       </button>
+                        </>
+                      )}
                     </div>
                   </div>
 
@@ -580,6 +663,21 @@ export function StoresPage({
                             <strong className="table-card__name">
                               โต๊ะ {table.name}
                             </strong>
+                            {selecting ? (
+                              <input
+                                type="checkbox"
+                                className="table-card__pick"
+                                aria-label={`เลือกโต๊ะ ${table.name} เพื่อลบ`}
+                                checked={picking.ids.includes(table.id)}
+                                onChange={(e) =>
+                                  setPickedIds(
+                                    e.target.checked
+                                      ? [...picking.ids, table.id]
+                                      : picking.ids.filter((id) => id !== table.id)
+                                  )
+                                }
+                              />
+                            ) : (
                             <button
                               type="button"
                               role="switch"
@@ -592,8 +690,10 @@ export function StoresPage({
                             >
                               <span className="toggle-switch__knob" />
                             </button>
+                            )}
                           </div>
 
+                          {!selecting && (
                           <div className="table-card__actions">
                             <button
                               type="button"
@@ -616,6 +716,7 @@ export function StoresPage({
                               {deleteLocked ? 'ลบไม่ได้' : 'ลบโต๊ะ'}
                             </button>
                           </div>
+                          )}
                         </div>
                       ))}
                     </div>
@@ -1231,6 +1332,42 @@ export function StoresPage({
                 onClick={() => void handleConfirmDeleteTable()}
               >
                 ลบโต๊ะ
+              </button>
+            </div>
+          </div>
+        </div>
+      )}
+
+      {confirmPicked && picked.length > 0 && (
+        <div
+          className="modal-backdrop"
+          role="dialog"
+          aria-modal="true"
+          aria-labelledby="delete-picked-title"
+        >
+          <div className="modal-card">
+            <h3 id="delete-picked-title" className="modal-card__title">
+              ลบ {picked.length} โต๊ะ
+            </h3>
+            <p className="modal-card__desc">
+              โต๊ะ {picked.map((t) => t.name).join(', ')} ใช่หรือไม่?
+            </p>
+            <div className="modal-card__actions">
+              <button
+                type="button"
+                className="btn btn--secondary"
+                disabled={deletingPicked}
+                onClick={() => setConfirmPicked(false)}
+              >
+                ยกเลิก
+              </button>
+              <button
+                type="button"
+                className="btn btn--danger"
+                disabled={deletingPicked}
+                onClick={() => void handleDeletePicked()}
+              >
+                {deletingPicked ? 'กำลังลบ…' : `ลบ ${picked.length} โต๊ะ`}
               </button>
             </div>
           </div>
