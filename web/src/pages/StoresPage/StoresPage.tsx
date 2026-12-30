@@ -67,7 +67,6 @@ export function StoresPage({
   const [newStoreName, setNewStoreName] = useState('');
   const [newStoreCode, setNewStoreCode] = useState('');
   const [newStorePhone, setNewStorePhone] = useState('');
-  const [newStoreVat, setNewStoreVat] = useState('7');
   const [newStoreTables, setNewStoreTables] = useState('12');
   const [newStoreError, setNewStoreError] = useState<string | null>(null);
 
@@ -165,7 +164,6 @@ export function StoresPage({
     setNewStoreName('');
     setNewStoreCode('');
     setNewStorePhone('');
-    setNewStoreVat('7');
     setNewStoreTables('12');
     setNewStoreError(null);
     setCreateStoreOpen(true);
@@ -178,19 +176,13 @@ export function StoresPage({
       setNewStoreError('กรุณากรอกชื่อร้าน / สาขา');
       return;
     }
-    const vat = Number.parseFloat(newStoreVat);
     const initialTableCount = Number.parseInt(newStoreTables, 10);
-    if (Number.isNaN(vat) || vat < 0 || vat > 100) {
-      setNewStoreError('ภาษี VAT ต้องอยู่ระหว่าง 0 ถึง 100');
-      return;
-    }
 
     try {
       const updated = await api.post<StoreItem[]>('/stores', {
         name: trimmed,
         code: newStoreCode.trim() || undefined,
         phone: newStorePhone.trim(),
-        vatRate: vat,
         initialTableCount: Number.isNaN(initialTableCount)
           ? 0
           : Math.max(0, initialTableCount),
@@ -551,6 +543,12 @@ export function StoresPage({
                       </button>
                     </div>
                   ) : (
+                    <>
+                    {activeStore?.status === 'active' && (
+                      <p id="delete-table-locked">
+                        ร้านเปิดให้บริการอยู่ จึงลบโต๊ะไม่ได้
+                      </p>
+                    )}
                     <div className="tables-grid">
                       {tables.map((table) => (
                         <div
@@ -588,6 +586,12 @@ export function StoresPage({
                             <button
                               type="button"
                               className="action-btn action-btn--delete"
+                              disabled={activeStore?.status === 'active'}
+                              aria-describedby={
+                                activeStore?.status === 'active'
+                                  ? 'delete-table-locked'
+                                  : undefined
+                              }
                               onClick={() => setDeleteTableTarget(table)}
                             >
                               ลบ
@@ -596,6 +600,7 @@ export function StoresPage({
                         </div>
                       ))}
                     </div>
+                    </>
                   )}
                 </div>
               ) : (
@@ -972,12 +977,9 @@ export function StoresPage({
                     <input
                       id="new-store-vat"
                       type="number"
-                      min="0"
-                      max="100"
-                      step="0.5"
                       className="form-field__input"
-                      value={newStoreVat}
-                      onChange={(e) => setNewStoreVat(e.target.value)}
+                      value="7"
+                      disabled
                     />
                   </div>
 
