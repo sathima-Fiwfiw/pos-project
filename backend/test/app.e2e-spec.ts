@@ -1141,15 +1141,15 @@ describe('POS API (e2e)', () => {
     await http().get('/kitchen-tickets').expect(200);
     await http().get('/auth/session').expect(200);
     await http().patch('/kitchen-tickets/t1').send({ done: true }).expect(204);
-    await http().patch('/kitchen-tickets/t1').send({ served: true }).expect(403);
+    await http().patch('/kitchen-tickets/t1').send({}).expect(400);
+    prisma.kitchenTicket.findUnique.mockResolvedValue({ id: 't2', branchId: 'other' });
+    await http().patch('/kitchen-tickets/t2').send({ done: true }).expect(404);
     await http().post('/kitchen-tickets').send({}).expect(403);
     await http().get('/products').expect(403);
     await http().post('/pos-registers').expect(403);
 
     signedInAs('BRANCH');
     await http().patch('/kitchen-tickets/t1').send({ done: true }).expect(403);
-    await http().patch('/kitchen-tickets/t1').send({ served: true }).expect(204);
-    prisma.kitchenTicket.findUnique.mockResolvedValue({ id: 't2', branchId: 'other' });
-    await http().patch('/kitchen-tickets/t2').send({ served: true }).expect(404);
+    await http().get('/kitchen-tickets').expect(403);
   });
 });

@@ -6,8 +6,7 @@ import { CloseShopDialog, ShopClosed } from "../ShopClosed";
 import { salesKey, allowed, toBranchSession } from "../access";
 import { Login, SignOutDialog } from "../Login";
 import { KitchenScreen } from "../KitchenScreen";
-import { ReadyBar } from "../ReadyBar";
-import { sendToKitchen } from "../kitchen";
+import { flushKitchen, sendToKitchen } from "../kitchen";
 import { loadSession, onSessionChange, signOut, type StoredSession } from "../session";
 import type { BranchSession } from "../types/pos";
 import { useState, useEffect, useRef, useCallback } from "react";
@@ -492,6 +491,11 @@ function Register({ session }: { session: BranchSession }) {
       setBusy(false);
     }
   }
+  // Tickets made while offline go out once the server is back.
+  useEffect(() => {
+    const timer = setInterval(() => void flushKitchen().catch(() => undefined), 5000);
+    return () => clearInterval(timer);
+  }, []);
   // A branch account works its own store; only an admin may pick another with ?store=.
   const activeStore =
     liveStores.find((s) => s.id === session.branchId) ??
@@ -620,7 +624,6 @@ function Register({ session }: { session: BranchSession }) {
           />
         )}
         <View style={{ flex: 1, minWidth: 0, minHeight: 0 }}>
-          {!checkout && !closed && <ReadyBar />}
           <Entrance key={checkout ? "pay" : page || "menu"}>
             {!ready ? (
               <View

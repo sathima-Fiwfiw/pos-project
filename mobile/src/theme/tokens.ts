@@ -72,6 +72,12 @@ export const colors = {
   eggNoodle: "#ffe989",
   riceNoodle: "#fff3d8",
   pressedOverlay: "#FFFFFF35",
+  // Sign-in screen, the same as the web back office.
+  loginFrom: "#D94E1F",
+  loginTo: "#9A3412",
+  loginGlow: "#FFF4ED",
+  loginCircle: "rgba(255,255,255,0.08)",
+  loginRow: "rgba(255,255,255,0.12)",
 } as const;
 export const radii = {
   sm: 8,
@@ -79,6 +85,7 @@ export const radii = {
   lg: 12,
   card: 14,
   panel: 16,
+  login: 24,
   pill: 999,
 } as const;
 export const spacing = {
