@@ -9,6 +9,8 @@ import {
 import { api } from '../../lib/api';
 import { Pagination } from '../../components/Pagination/Pagination';
 import { usePagination } from '../../lib/usePagination';
+import { toLocalDateKey } from '../../lib/date';
+import { DateRangePicker, type DateRange } from './DateRangePicker';
 import './SalesPage.css';
 
 interface SaleItem {
@@ -49,18 +51,6 @@ interface SalesOverviewResponse {
   sales: SaleRecord[];
 }
 
-function toLocalDateKey(ts: number): string {
-  const d = new Date(ts);
-  const y = d.getFullYear();
-  const m = String(d.getMonth() + 1).padStart(2, '0');
-  const day = String(d.getDate()).padStart(2, '0');
-  return `${y}-${m}-${day}`;
-}
-
-function getTodayDateKey(): string {
-  return toLocalDateKey(Date.now());
-}
-
 function formatDateTime(ts: number): string {
   if (!ts) return '—';
   return new Date(ts).toLocaleString('th-TH', {
@@ -83,8 +73,10 @@ export function SalesPage() {
   const [loadError, setLoadError] = useState<string | null>(null);
   const [searchQuery, setSearchQuery] = useState('');
   const [statusFilter, setStatusFilter] = useState<'ALL' | 'PAID' | 'VOID'>('ALL');
-  const [dateRange, setDateRange] = useState<'ALL' | 'TODAY' | '7D' | 'MONTH' | 'CUSTOM'>('ALL');
-  const [selectedDate, setSelectedDate] = useState<string>(getTodayDateKey);
+  const [dateRange, setDateRange] = useState<DateRange>(() => {
+    const today = toLocalDateKey(Date.now());
+    return { from: today, to: today };
+  });
   const [selectedSale, setSelectedSale] = useState<SaleRecord | null>(null);
 
   const fetchSales = useCallback(async () => {
@@ -108,26 +100,12 @@ export function SalesPage() {
 
   const dateFilteredSales = useMemo(() => {
     const list = overview?.sales ?? [];
-    if (dateRange === 'ALL') return list;
-
-    const now = new Date();
-    const todayKey = toLocalDateKey(now.getTime());
-
-    if (dateRange === 'TODAY') {
-      return list.filter((s) => toLocalDateKey(s.time) === todayKey);
-    }
-    if (dateRange === 'CUSTOM') {
-      if (!selectedDate) return list;
-      return list.filter((s) => toLocalDateKey(s.time) === selectedDate);
-    }
-    if (dateRange === '7D') {
-      const start = new Date(now.getFullYear(), now.getMonth(), now.getDate() - 6).getTime();
-      return list.filter((s) => s.time >= start);
-    }
-    // MONTH
-    const monthPrefix = todayKey.slice(0, 7);
-    return list.filter((s) => toLocalDateKey(s.time).startsWith(monthPrefix));
-  }, [overview, dateRange, selectedDate]);
+    if (!dateRange) return list;
+    return list.filter((s) => {
+      const day = toLocalDateKey(s.time);
+      return day >= dateRange.from && day <= dateRange.to;
+    });
+  }, [overview, dateRange]);
 
   const filteredSales = useMemo(() => {
     const q = searchQuery.trim().toLowerCase();
@@ -176,7 +154,6 @@ export function SalesPage() {
     };
   }, [dateFilteredSales, overview]);
 
-  const todayKey = getTodayDateKey();
   const methodEntries = Object.entries(computedSummary.byMethod);
 
   return (
@@ -274,44 +251,11 @@ export function SalesPage() {
             />
           </div>
 
-          <select
-            className="filter-select"
-            aria-label="กรองตามช่วงเวลา"
+          <DateRangePicker
             value={dateRange}
-            onChange={(e) => {
-              setDateRange(e.target.value as 'ALL' | 'TODAY' | '7D' | 'MONTH' | 'CUSTOM');
+            onChange={(range) => {
+              setDateRange(range);
               setPage(1);
-            }}
-          >
-            <option value="ALL">ทุกวัน</option>
-            <option value="TODAY">วันนี้</option>
-            <option value="7D">7 วันล่าสุด</option>
-            <option value="MONTH">เดือนนี้</option>
-            <option value="CUSTOM">เลือกวันที่</option>
-          </select>
-
-          <input
-            type="date"
-            className="filter-select sales-date-input"
-            aria-label="เลือกวันที่ต้องการดูยอดขาย"
-            max={todayKey}
-            value={dateRange === 'CUSTOM' ? selectedDate : ''}
-            onClick={(e) => {
-              try {
-                e.currentTarget.showPicker?.();
-              } catch {
-                // Fallback for browsers that do not allow programmatic showPicker
-              }
-            }}
-            onChange={(e) => {
-              const val = e.target.value;
-              setPage(1);
-              if (val) {
-                setSelectedDate(val > todayKey ? todayKey : val);
-                setDateRange('CUSTOM');
-              } else {
-                setDateRange('ALL');
-              }
             }}
           />
 
@@ -361,7 +305,9 @@ export function SalesPage() {
                 {filteredSales.length === 0 ? (
                   <tr>
                     <td colSpan={6} className="categories-table__empty">
-                      ยังไม่มีประวัติบิลขายที่ซิงก์มาจาก Tablet POS
+                      {dateRange
+                        ? 'ไม่มีบิลในช่วงวันที่เลือก'
+                        : 'ยังไม่มีประวัติบิลขายที่ซิงก์มาจาก Tablet POS'}
                     </td>
                   </tr>
                 ) : (
