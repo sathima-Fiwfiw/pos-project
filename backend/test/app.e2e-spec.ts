@@ -869,7 +869,14 @@ describe('POS API (e2e)', () => {
     prisma.diningTable.findUnique.mockResolvedValueOnce(null);
     await http().delete('/stores/b1/tables/nope').expect(404);
 
+    // An open store keeps its tables.
     prisma.diningTable.findUnique.mockResolvedValueOnce({ id: 't1', branchId: 'b1' });
+    prisma.branch.findUnique.mockResolvedValueOnce({ id: 'b1', status: 'active' });
+    await http().delete('/stores/b1/tables/t1').expect(409);
+    expect(prisma.diningTable.delete).not.toHaveBeenCalled();
+
+    prisma.diningTable.findUnique.mockResolvedValueOnce({ id: 't1', branchId: 'b1' });
+    prisma.branch.findUnique.mockResolvedValueOnce({ id: 'b1', status: 'setup' });
     await http().delete('/stores/b1/tables/t1').expect(200);
     expect(prisma.diningTable.delete).toHaveBeenCalledWith({ where: { id: 't1' } });
   });

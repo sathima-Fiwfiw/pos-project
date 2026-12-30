@@ -246,3 +246,8 @@
     padding: 16px 18px 36px;
   }
 }
+
+.table-card__actions .action-btn:disabled {
+  opacity: 0.4;
+  cursor: not-allowed;
+}

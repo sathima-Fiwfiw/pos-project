@@ -445,6 +445,10 @@ export class StoresService {
     if (!current || current.branchId !== storeId) {
       throw new NotFoundException('ไม่พบโต๊ะที่ต้องการลบ');
     }
+    const store = await this.prisma.branch.findUnique({ where: { id: storeId } });
+    if (store?.status === 'active') {
+      throw new ConflictException('ร้านเปิดให้บริการอยู่ ไม่สามารถลบโต๊ะได้');
+    }
 
     await this.prisma.diningTable.delete({ where: { id: tableId } });
     return this.findAll();
