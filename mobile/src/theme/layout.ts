@@ -26,6 +26,11 @@ export function workspace(width: number, height: number, fontScale = 1) {
   };
 }
 
+// A browser shrinks the visible height for the on-screen keyboard. Deciding the
+// layout from that would remount the bill and close whatever is being typed in.
+export const stableHeight = (visible: number, page = 0) =>
+  Math.max(visible, page);
+
 function grid(width: number, minimum: number, limit: number) {
   const padding = width < 480 ? 12 : width < 880 ? 16 : 20;
   const gap = width < 480 ? 8 : 12;

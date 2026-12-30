@@ -9,6 +9,7 @@ import {
   Unlink2,
 } from "lucide-react-native";
 import { money } from "./model";
+import { Dialog, DialogTitle } from "./dialog";
 import { dueOf, keyFor, type Book } from "./bills";
 import { Feedback } from "./Motion";
 import { tableGrid } from "./theme/layout";
@@ -32,6 +33,8 @@ type Props = {
   onMerge: (tables: string[]) => void;
   onMergeAndPay?: (tables: string[]) => void;
   onUnmerge: (key: string) => void;
+  // Set when joining starts from a table's bill.
+  joinFrom?: string[];
   onMove: (from: string, to: string) => void;
 };
 
@@ -50,6 +53,7 @@ export default function Tables({
   onMerge,
   onMergeAndPay,
   onUnmerge,
+  joinFrom,
   onMove,
 }: Props) {
   const c = useTheme();
@@ -64,7 +68,9 @@ export default function Tables({
           selected: initialJoin.selected,
           payAfter: initialJoin.payAfter,
         }
-      : null,
+      : joinFrom
+        ? { kind: "join", selected: joinFrom }
+        : null,
   );
   const joining = mode?.kind === "join" ? mode.selected : null;
   const payAfterJoin = mode?.kind === "join" ? Boolean(mode.payAfter) : false;
@@ -88,13 +94,16 @@ export default function Tables({
     0,
   );
   const draft = book.bills[""];
-  const joinable = Object.keys(book.bills).filter(
-    (key) => key && key !== "กลับบ้าน" && !book.bills[key].paid,
-  );
+  const joinable = [
+    ...new Set(numbers.map((n) => keyFor(book.bills, n))),
+  ].filter((key) => !book.bills[key]?.paid);
+  // Joined bills that can still be separated.
+  const groups = joinable.filter((key) => key.includes("+"));
+  const [splitting, setSplitting] = useState(false);
   const instruction = joining
     ? payAfterJoin
       ? "แตะเลือกโต๊ะที่มีบิลค้างที่ต้องการจ่ายรวมกัน (อย่างน้อย 2 บิล)"
-      : "เลือกอย่างน้อย 2 บิลที่ต้องการรวม"
+      : "เลือกอย่างน้อย 2 โต๊ะที่ต้องการรวม"
     : moving?.from
       ? "ย้ายบิลโต๊ะ " +
         moving.from +
@@ -201,6 +210,17 @@ export default function Tables({
                   ย้ายโต๊ะ
                 </T>
               </Btn>
+              <Btn
+                label="แยกโต๊ะ"
+                style={phone ? { flex: 1 } : undefined}
+                disabled={!groups.length}
+                on={() => setSplitting(true)}
+              >
+                <Unlink2 size={18} color={c.ink} />
+                <T b shrink center>
+                  แยกโต๊ะ
+                </T>
+              </Btn>
             </View>
           )}
         </View>
@@ -232,8 +252,10 @@ export default function Tables({
                 ? moving.from === key
                 : book.table === key;
             const blocked = joining
-              ? !bill || !!bill.paid
-              : !!moving && !selected && (moving.from ? !!bill : !bill);
+              ? !!bill?.paid
+              : !!moving &&
+                !selected &&
+                (moving.from ? !!bill : !bill?.items.length);
             const detail = bill?.paid
               ? "จ่ายบางส่วนแล้ว"
               : others.length
@@ -340,24 +362,6 @@ export default function Tables({
             );
           })}
         </View>
-        {!mode && (
-          <View style={[spread, { flexWrap: "wrap" }]}>
-            {joinable
-              .filter((key) => key.includes("+"))
-              .map((key) => (
-                <Btn
-                  key={key}
-                  style={{ maxWidth: "100%" }}
-                  on={() => onUnmerge(key)}
-                >
-                  <Unlink2 size={18} color={c.danger} />
-                  <T b shrink color={c.danger}>
-                    ยกเลิกรวมโต๊ะ {key}
-                  </T>
-                </Btn>
-              ))}
-          </View>
-        )}
       </ScrollView>
       {!!mode && (
         <View
@@ -389,7 +393,7 @@ export default function Tables({
           {joining && (
             <Btn
               active
-              disabled={keys.length < 2}
+              disabled={keys.length < 2 || (payAfterJoin && !joinTotal)}
               style={{
                 flex: 1,
                 maxWidth: 340,
@@ -401,10 +405,43 @@ export default function Tables({
                   : onMerge(joining)
               }
             >
-              {(payAfterJoin ? "จ่ายรวมโต๊ะ " : "รวมบิล ") + money(joinTotal)}
+              {payAfterJoin
+                ? "จ่ายรวมโต๊ะ " + money(joinTotal)
+                : joinTotal
+                  ? "รวมบิล " + money(joinTotal)
+                  : "รวมโต๊ะ"}
             </Btn>
           )}
         </View>
+      )}
+      {splitting && (
+        <Dialog close={() => setSplitting(false)} maxWidth={440}>
+          <DialogTitle title="แยกโต๊ะ" close={() => setSplitting(false)} />
+          <ScrollView
+            style={{ flexShrink: 1 }}
+            contentContainerStyle={{ padding: spacing.lg, gap: spacing.sm }}
+          >
+            {groups.map((key) => (
+              <View key={key} style={[row, { gap: spacing.md }]}>
+                <T b flex>
+                  โต๊ะ {key}
+                </T>
+                <T b numeric>
+                  {money(dueOf(book.bills[key]))}
+                </T>
+                <Btn
+                  label={"แยกโต๊ะ " + key}
+                  on={() => {
+                    setSplitting(false);
+                    onUnmerge(key);
+                  }}
+                >
+                  แยก
+                </Btn>
+              </View>
+            ))}
+          </ScrollView>
+        </Dialog>
       )}
     </View>
   );

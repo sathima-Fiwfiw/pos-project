@@ -1,6 +1,6 @@
 import { test } from "node:test";
 import assert from "node:assert/strict";
-import { workspace, menuGrid, tableGrid } from "../src/theme/layout.ts";
+import { workspace, menuGrid, tableGrid, stableHeight } from "../src/theme/layout.ts";
 
 test("small windows give the menu the full width and keep the bill in reach", () => {
   for (const [w, h] of [
@@ -51,4 +51,11 @@ test("menu and table grids fit the usable width at every breakpoint", () => {
     }
   }
   assert.ok(menuGrid(730, 1.6).columns < menuGrid(730).columns);
+});
+
+test("an on-screen keyboard in the browser does not remove the docked bill", () => {
+  // iPad landscape: the visible height drops to 420, the page stays 820.
+  assert.equal(workspace(1180, 420).docked, false);
+  assert.equal(workspace(1180, stableHeight(420, 820)).docked, true);
+  assert.equal(stableHeight(820), 820);
 });

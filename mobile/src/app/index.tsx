@@ -23,6 +23,7 @@ import {
   markOrdered,
   toggleSoldOut,
   unmergeTables,
+  settleItems,
   updateBill,
   type Book,
 } from "../bills";
@@ -179,8 +180,10 @@ function Register({ session }: { session: BranchSession | null }) {
     selected: string[];
     payAfter: boolean;
   } | null>(null);
+  const [joinFrom, setJoinFrom] = useState<string[]>();
   const go = (nextPage: string, forOrder = false) => {
     setOrdering(forOrder);
+    setJoinFrom(undefined);
     if (nextPage !== "tables") setJoinPayInit(null);
     router.setParams(
       storeParam ? { page: nextPage, store: storeParam } : { page: nextPage },
@@ -425,7 +428,7 @@ function Register({ session }: { session: BranchSession | null }) {
       }
       const remaining = after.left
         ? payShare(book, order.total, after.left, order.id)
-        : updateBill(book, { items: after.rest, discount: after.discount });
+        : settleItems(book, after.rest, after.discount);
       const next =
         after.left || after.rest.length
           ? remaining
@@ -487,7 +490,8 @@ function Register({ session }: { session: BranchSession | null }) {
     const mergedBook = mergeTables(book, selectedTables);
     const mergedBill = mergedBook.bills[mergedBook.table];
     setJoinPayInit(null);
-    if (!mergedBill) {
+    // Empty tables can be joined, and a refused join returns the same book.
+    if (mergedBook === book || !mergedBill?.items.length) {
       menu();
       return;
     }
@@ -587,6 +591,7 @@ function Register({ session }: { session: BranchSession | null }) {
               <Overview
                 key={joinPayInit ? "join-pay" : "tables"}
                 book={book}
+                joinFrom={joinFrom}
                 tableNames={liveTableNames}
                 storeName={activeStore?.name}
                 initialJoin={joinPayInit}
@@ -650,6 +655,10 @@ function Register({ session }: { session: BranchSession | null }) {
                 table={table}
                 setTable={(t) => setBook((b) => switchTable(b, t))}
                 choose={() => go("tables")}
+                join={() => {
+                  go("tables");
+                  setJoinFrom(table.split("+"));
+                }}
                 reviewing={ordering && !!table}
                 reviewOrder={reviewOrder}
                 confirmOrder={confirmOrder}

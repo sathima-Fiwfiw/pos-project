@@ -15,6 +15,7 @@ import {
   Trash2,
   X,
 } from "lucide-react-native";
+import { Dialog, DialogActions, DialogTitle } from "./dialog";
 import { dueOf, waitingQty, type Bill } from "./bills";
 import Food from "./Food";
 import { type Line, money, subtotal } from "./model";
@@ -35,6 +36,7 @@ type BillActions = {
   bill?: Bill;
   table: string;
   choose: () => void;
+  join: () => void;
   order: () => void;
   split: () => void;
   joinPay?: () => void;
@@ -163,6 +165,66 @@ export function CartBar({
   );
 }
 
+function DiscountDialog({
+  discount,
+  max,
+  save,
+  close,
+}: {
+  discount: number;
+  max: number;
+  save: (amount: number) => void;
+  close: () => void;
+}) {
+  const c = useTheme();
+  const [text, setText] = useState(discount ? String(discount) : "");
+  const confirm = () => {
+    save(Math.min(max, Number(text)));
+    close();
+  };
+  return (
+    <Dialog close={close} maxWidth={400}>
+      <DialogTitle title="ส่วนลด (บาท)" close={close} />
+      <View style={{ padding: spacing.lg, gap: spacing.sm }}>
+        <TextInput
+          accessibilityLabel="ส่วนลด"
+          autoFocus
+          keyboardType="number-pad"
+          returnKeyType="done"
+          onSubmitEditing={confirm}
+          value={text}
+          placeholder="0"
+          placeholderTextColor={c.muted}
+          onChangeText={(v) => setText(v.replace(/\D/g, "").slice(0, 7))}
+          style={{
+            minHeight: touch.primaryCtaHeight,
+            textAlign: "center",
+            fontFamily: regular,
+            fontSize: typeSize.amount,
+            color: c.ink,
+            borderColor: c.line,
+            borderWidth: 1,
+            borderRadius: radii.md,
+          }}
+        />
+        <T center color={Number(text) > max ? c.danger : c.muted}>
+          {Number(text) > max
+            ? "เกินยอดบิล จะลดได้ " + money(max)
+            : "ยอดบิล " + money(max)}
+        </T>
+      </View>
+      <DialogActions>
+        <Btn style={action} on={close}>
+          ยกเลิก
+        </Btn>
+        <Btn active style={{ ...action, flex: 1 }} on={confirm}>
+          ใช้ส่วนลด
+        </Btn>
+      </DialogActions>
+    </Dialog>
+  );
+}
+
 export default function Cart(p: CartProps) {
   const c = useTheme();
   const { cartWidth, fontScale, height } = useWorkspace();
@@ -196,6 +258,11 @@ export default function Cart(p: CartProps) {
         </T>
         {!takeaway && <ChevronDown color={c.accent} size={16} />}
       </Btn>
+      {!!p.table && !takeaway && !paid && (
+        <Btn label="รวมกับโต๊ะอื่น" style={icon} on={p.join}>
+          <Link2 size={18} color={c.ink} />
+        </Btn>
+      )}
       <Btn
         selected={takeaway}
         style={{ flex: 1, paddingHorizontal: spacing.xs, gap: spacing.xs }}
@@ -372,44 +439,23 @@ export default function Cart(p: CartProps) {
           );
         })}
         {!!items.length &&
-          (discounting || discount ? (
+          (discount ? (
             <View style={[spread, { paddingVertical: spacing.sm }]}>
-              <T shrink>ส่วนลด (บาท)</T>
-              <TextInput
-                accessibilityLabel="ส่วนลด"
-                autoFocus={discounting}
-                onBlur={() => setDiscounting(false)}
-                returnKeyType="done"
-                keyboardType="number-pad"
-                value={discount ? String(discount) : ""}
-                placeholder="0"
-                placeholderTextColor={c.muted}
-                onChangeText={(v) =>
-                  p.setDiscount(
-                    Math.min(amount, Number(v.replace(/\D/g, "").slice(0, 7))),
-                  )
-                }
-                style={{
-                  width: 112,
-                  textAlign: "right",
-                  fontFamily: regular,
-                  fontSize: typeSize.action,
-                  color: c.ink,
-                  borderColor: c.line,
-                  borderWidth: 1,
-                  borderRadius: radii.md,
-                  minHeight: touch.minSize,
-                  paddingHorizontal: spacing.md,
-                }}
-              />
+              <Btn
+                label="แก้ส่วนลด"
+                style={{ flex: 1, justifyContent: "space-between" }}
+                on={() => setDiscounting(true)}
+              >
+                <T shrink>ส่วนลด</T>
+                <T b numeric color={c.accent}>
+                  −{money(discount)}
+                </T>
+              </Btn>
               <Btn
                 plain
                 label="ลบส่วนลด"
                 style={icon}
-                on={() => {
-                  p.setDiscount(0);
-                  setDiscounting(false);
-                }}
+                on={() => p.setDiscount(0)}
               >
                 <X color={c.muted} size={18} />
               </Btn>
@@ -495,6 +541,14 @@ export default function Cart(p: CartProps) {
           </View>
         </View>
       </View>
+      {discounting && (
+        <DiscountDialog
+          discount={discount}
+          max={amount}
+          save={p.setDiscount}
+          close={() => setDiscounting(false)}
+        />
+      )}
     </View>
   );
 }
