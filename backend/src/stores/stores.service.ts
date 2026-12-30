@@ -45,6 +45,7 @@ export interface UpdateStoreInput {
   promptPayId?: string;
   receiptHeader?: string;
   receiptFooter?: string;
+  isOpen?: boolean;
 }
 
 export interface SaveTableInput {
@@ -91,6 +92,7 @@ export class StoresService {
       name: row.name,
       terminalInfo: row.terminalInfo,
       status: row.status === 'setup' ? 'setup' : 'active',
+      isOpen: row.isOpen,
       phone: row.phone,
       address: row.address,
       taxId: row.taxId,
@@ -211,6 +213,10 @@ export class StoresService {
         ? this.validateRate(input.serviceChargeRate, 'ค่าบริการ (%)')
         : current.serviceChargeRate;
 
+    if (input.isOpen !== undefined && typeof input.isOpen !== 'boolean') {
+      throw new BadRequestException('สถานะเปิด/ปิดร้านไม่ถูกต้อง');
+    }
+
     try {
       await this.prisma.branch.update({
         where: { id },
@@ -227,6 +233,7 @@ export class StoresService {
                 ? 'setup'
                 : 'active'
               : current.status,
+          isOpen: input.isOpen ?? current.isOpen,
           phone: input.phone !== undefined ? input.phone.trim() : current.phone,
           address:
             input.address !== undefined ? input.address.trim() : current.address,
@@ -446,8 +453,9 @@ export class StoresService {
       throw new NotFoundException('ไม่พบโต๊ะที่ต้องการลบ');
     }
     const store = await this.prisma.branch.findUnique({ where: { id: storeId } });
-    if (store?.status === 'active') {
-      throw new ConflictException('ร้านเปิดให้บริการอยู่ ไม่สามารถลบโต๊ะได้');
+    // A store still being set up has no POS to close it.
+    if (store?.status === 'active' && store.isOpen) {
+      throw new ConflictException('ร้านเปิดอยู่ ไม่สามารถลบโต๊ะได้ กรุณาปิดร้านบน POS ก่อน');
     }
 
     await this.prisma.diningTable.delete({ where: { id: tableId } });

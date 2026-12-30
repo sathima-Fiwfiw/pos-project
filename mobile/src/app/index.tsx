@@ -41,6 +41,7 @@ import {
   fetchLiveStores,
   getFallbackCatalog,
   setProductAvailability,
+  setStoreOpen,
   type LiveCatalog,
   type LiveStore,
 } from "../api";
@@ -147,6 +148,9 @@ function Register({ session }: { session: BranchSession | null }) {
   const closedKey = key + ".closed";
   const [closed, setClosed] = useState(false);
   const [closing, setClosing] = useState(false);
+  // Set once this tablet has ever opened or closed, so a restart sends it again.
+  const [reportShop, setReportShop] = useState(false);
+  const shopQueue = useRef(Promise.resolve());
   const catalogKey = key + ".catalog." + API_BASE;
   const pendingKey = catalogKey + ".availability";
   const pendingAvailability = useRef<Record<string, boolean>>({});
@@ -299,6 +303,7 @@ function Register({ session }: { session: BranchSession | null }) {
       AsyncStorage.multiGet([catalogKey, pendingKey, storesKey, closedKey]),
     ]);
     setClosed(entries[3][1] === "1");
+    setReportShop(entries[3][1] !== null);
     const cached = entries[0][1];
     const pending = entries[1][1];
     const cachedStores = entries[2][1];
@@ -393,6 +398,7 @@ function Register({ session }: { session: BranchSession | null }) {
   function setShopClosed(next: boolean) {
     setClosing(false);
     setClosed(next);
+    setReportShop(true);
     if (next) menu();
     // Opening picks up tables, menu and prices changed in the back office meanwhile.
     else void loadCatalog();
@@ -515,6 +521,32 @@ function Register({ session }: { session: BranchSession | null }) {
   const liveTableNames = activeStore
     ? activeStore.tables.filter((t) => t.isActive).map((t) => t.name)
     : undefined;
+  const shopId = activeStore?.id;
+  // shortcut: with several tablets on one store the last to report wins,
+  // count the open tablets on the server if a store runs more than one.
+  useEffect(() => {
+    if (!ready || !reportShop || !shopId) return;
+    let active = true;
+    let sent = false;
+    // Queued, so a slow "close" cannot land after a newer "open".
+    function send() {
+      shopQueue.current = shopQueue.current.then(async () => {
+        if (!active || sent) return;
+        try {
+          await setStoreOpen(shopId!, !closed);
+          sent = true;
+        } catch {
+          // Offline: try again until the server has it.
+        }
+      });
+    }
+    send();
+    const retry = setInterval(send, 5000);
+    return () => {
+      active = false;
+      clearInterval(retry);
+    };
+  }, [closed, ready, reportShop, shopId]);
 
   function startJoinPayFromMenu() {
     const currentBill = book.bills[table];
