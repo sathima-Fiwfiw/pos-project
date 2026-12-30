@@ -273,6 +273,7 @@ export function ProductsPage({
           : `ปิดขายชั่วคราว "${product.name}" แล้ว`
       );
     } catch {
+      showToast(`เปลี่ยนสถานะ "${product.name}" ไม่สำเร็จ`);
       void fetchAll();
     }
   };

@@ -1,10 +1,8 @@
 import { useCallback, useEffect, useState } from 'react';
 import { api } from '../../lib/api';
 import {
-  BRANCH_LIST,
   HIERARCHY_NODES,
   RBAC_PREVIEW_ROWS,
-  SAMPLE_USERS,
   type BranchItem,
   type SampleUser,
 } from '../../types/account';
@@ -23,16 +21,23 @@ export function AccountBranchPage({ focusMode }: AccountBranchPageProps) {
   const [selectedNodeId, setSelectedNodeId] = useState<string>(
     focusMode === 'roles' ? 'permissions' : 'owner'
   );
-  const [branches, setBranches] = useState<BranchItem[]>(BRANCH_LIST);
-  const [users, setUsers] = useState<SampleUser[]>(SAMPLE_USERS);
+  const [branches, setBranches] = useState<BranchItem[]>([]);
+  const [users, setUsers] = useState<SampleUser[]>([]);
+  const [loading, setLoading] = useState(true);
+  const [loadError, setLoadError] = useState<string | null>(null);
 
   const fetchOverview = useCallback(async () => {
     try {
       const data = await api.get<AccountOverviewResponse>('/account/overview');
-      if (data.branches.length > 0) setBranches(data.branches);
-      if (data.users.length > 0) setUsers(data.users);
+      setBranches(data.branches);
+      setUsers(data.users);
+      setLoadError(null);
     } catch {
-      // Fallback to static overview when offline
+      setLoadError(
+        `เชื่อมต่อ Backend API (${api.baseUrl}) ไม่สำเร็จ กรุณารัน npm run start:dev ในโฟลเดอร์ backend`
+      );
+    } finally {
+      setLoading(false);
     }
   }, []);
 
@@ -42,6 +47,15 @@ export function AccountBranchPage({ focusMode }: AccountBranchPageProps) {
 
   return (
     <div className="account-page">
+      {loadError && (
+        <div className="api-error-banner" role="alert">
+          <span>{loadError}</span>
+          <button type="button" onClick={() => void fetchOverview()}>
+            ลองใหม่
+          </button>
+        </div>
+      )}
+
       {/* Hierarchy Diagram Card */}
       <section
         className="card hierarchy-card"
@@ -56,6 +70,14 @@ export function AccountBranchPage({ focusMode }: AccountBranchPageProps) {
         <div className="hierarchy-flow">
           {HIERARCHY_NODES.map((node) => {
             const isSelected = node.id === selectedNodeId;
+            // Counts come from the API; show a dash until it has answered.
+            const counted = !loading && !loadError;
+            const subtitle =
+              node.id === 'branches'
+                ? `${counted ? branches.length : '–'} สาขา`
+                : node.id === 'users'
+                  ? `${counted ? users.length : '–'} พนักงาน POS`
+                  : node.subtitle;
             return (
               <div key={node.id} className="hierarchy-step">
                 <button
@@ -76,7 +98,7 @@ export function AccountBranchPage({ focusMode }: AccountBranchPageProps) {
                       node.subtitleAccent ? { color: node.eyebrowColor } : undefined
                     }
                   >
-                    {node.subtitle}
+                    {subtitle}
                   </span>
                 </button>
 
@@ -108,7 +130,7 @@ export function AccountBranchPage({ focusMode }: AccountBranchPageProps) {
         <section className="card list-card" aria-label="สาขาในเครือ">
           <div className="list-card__header">
             <h2 className="list-card__title">
-              สาขาในเครือ ({branches.length})
+              สาขาในเครือ ({loading || loadError ? '–' : branches.length})
             </h2>
           </div>
 
@@ -135,7 +157,7 @@ export function AccountBranchPage({ focusMode }: AccountBranchPageProps) {
 
         <section className="card list-card" aria-label="พนักงานและบทบาท">
           <div className="list-card__header">
-            <h2 className="list-card__title">พนักงาน ({users.length} คน)</h2>
+            <h2 className="list-card__title">พนักงาน ({loading || loadError ? '–' : users.length} คน)</h2>
           </div>
 
           <ul className="entity-list" role="list">

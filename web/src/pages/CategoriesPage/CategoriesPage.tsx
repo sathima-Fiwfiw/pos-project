@@ -175,6 +175,7 @@ export function CategoriesPage({ onTriggerSync }: CategoriesPageProps) {
       setCategories(updated);
       showToast('บันทึกลำดับลงฐานข้อมูลแล้ว');
     } catch {
+      showToast('บันทึกลำดับไม่สำเร็จ ระบบคืนลำดับเดิม');
       void fetchCategories();
     }
   };

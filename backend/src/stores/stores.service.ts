@@ -4,6 +4,7 @@ import {
   Injectable,
   NotFoundException,
 } from '@nestjs/common';
+import { HIDDEN_BRANCH_CODES } from '../account/account.service.js';
 import { PrismaService } from '../prisma/prisma.service.js';
 
 function isUniqueConstraintError(err: unknown): boolean {
@@ -74,6 +75,7 @@ export class StoresService {
 
   async findAll() {
     const rows = await this.prisma.branch.findMany({
+      where: { code: { notIn: HIDDEN_BRANCH_CODES } },
       orderBy: [{ createdAt: 'asc' }],
       include: {
         tables: {
@@ -259,7 +261,10 @@ export class StoresService {
     const current = await this.prisma.branch.findUnique({ where: { id } });
     if (!current) throw new NotFoundException('ไม่พบร้าน / สาขา');
 
-    const all = await this.prisma.branch.findMany({ select: { id: true } });
+    const all = await this.prisma.branch.findMany({
+      where: { code: { notIn: HIDDEN_BRANCH_CODES } },
+      select: { id: true },
+    });
     if (all.length <= 1) {
       throw new ConflictException('ต้องมีร้านอย่างน้อย 1 ร้านในระบบ ไม่สามารถลบได้');
     }

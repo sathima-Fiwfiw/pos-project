@@ -382,6 +382,16 @@ describe('POS API (e2e)', () => {
     ]);
 
     const { body } = await http().get('/account/overview').expect(200);
+    expect(prisma.branch.findMany).toHaveBeenCalledWith(
+      expect.objectContaining({ where: { code: { notIn: ['BR-CBR', 'BR-CNX'] } } }),
+    );
+    expect(prisma.user.findMany).toHaveBeenCalledWith(
+      expect.objectContaining({
+        where: {
+          OR: [{ branchId: null }, { branch: { code: { notIn: ['BR-CBR', 'BR-CNX'] } } }],
+        },
+      }),
+    );
     expect(body.branches[0]).toMatchObject({ code: 'HQ', staffCount: 3, status: 'active' });
     expect(body.users[0]).toMatchObject({ name: 'สมชาย', roleLabel: 'Owner' });
   });
@@ -797,6 +807,16 @@ describe('POS API (e2e)', () => {
     prisma.branch.findMany.mockResolvedValueOnce([{ id: 'b1' }]);
     await http().delete('/stores/b1').expect(409);
     expect(prisma.branch.delete).not.toHaveBeenCalled();
+    // Hidden branches do not count as remaining stores.
+    const visible = { code: { notIn: ['BR-CBR', 'BR-CNX'] } };
+    expect(prisma.branch.findMany).toHaveBeenLastCalledWith(
+      expect.objectContaining({ where: visible }),
+    );
+
+    await http().get('/stores').expect(200);
+    expect(prisma.branch.findMany).toHaveBeenLastCalledWith(
+      expect.objectContaining({ where: visible }),
+    );
   });
 
   it('POST/DELETE /stores/:storeId/tables prevents duplicate names, bulk-creates next free numbers, and deletes tables', async () => {
