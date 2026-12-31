@@ -18,7 +18,7 @@ import Cart, { CartBar } from "./cart";
 import ProductGrid from "./product-grid";
 import Customize from "./Customize";
 import SplitBill, { type Choice } from "./SplitBill";
-import { addLines, type Bill, waitingLines, waitingQty } from "./bills";
+import { addLines, type Bill, orderedLines, waitingLines, waitingQty } from "./bills";
 
 type Props = {
   items: Line[];
@@ -173,7 +173,10 @@ export default function Menu(p: Props) {
                 soldOut={soldOut}
                 setTable={p.setTable}
                 setDiscount={p.setDiscount}
-                clear={() => setPanel({ kind: "clear" })}
+                clear={() =>
+                  // Ordered dishes need a reason, and that dialog confirms too.
+                  orderedLines(items).length ? setItems([]) : setPanel({ kind: "clear" })
+                }
                 edit={edit}
                 change={change}
                 remove={(index) =>

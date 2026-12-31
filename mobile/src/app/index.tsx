@@ -3,6 +3,7 @@ import PaymentNotice, { type PaymentResult } from "../payment-notice";
 import { radii, spacing, touch } from "../theme/tokens";
 import SideBar from "../SideBar";
 import { CloseShopDialog, ShopClosed } from "../ShopClosed";
+import { CancelReason } from "../CancelReason";
 import { SalesHistory } from "../SalesHistory";
 import { salesKey, allowed, toBranchSession } from "../access";
 import { Login, SignOutDialog } from "../Login";
@@ -18,6 +19,7 @@ import { Utensils, Armchair, X, CheckCircle2 } from "lucide-react-native";
 import { Order, subtotal, type Line } from "../model";
 import {
   cancelledLines,
+  cancelledSale,
   orderedLines,
   voidedLines,
   keyFor,
@@ -146,6 +148,12 @@ function Register({ session }: { session: BranchSession }) {
     discount: number;
   }>({ rest: [], owed: 0, left: 0, discount: 0 });
   const [orders, setOrders] = useState<Order[]>([]);
+  // A change that drops ordered dishes, held until someone says why.
+  const [cancelling, setCancelling] = useState<{
+    next: Line[];
+    editedIndex?: number;
+    lines: Line[];
+  } | null>(null);
   const [ready, setReady] = useState(false);
   const [busy, setBusy] = useState(false);
   const lock = useRef(false);
@@ -422,6 +430,18 @@ function Register({ session }: { session: BranchSession }) {
     const next = switchTable(book, t);
     moveInKitchen(book.table, next, next.table);
     setBook(next);
+  }
+  function changeItems(next: Line[], editedIndex?: number, reason?: string) {
+    if (!canChange(items, next, soldOut)) return;
+    const lines = cancelledLines(items, next);
+    if (lines.length && !reason) return setCancelling({ next, editedIndex, lines });
+    setCancelling(null);
+    if (lines.length && reason) {
+      const voided = { time: Date.now(), reason, by: session.user.name };
+      setOrders((list) => [cancelledSale(table, lines, voided), ...list]);
+      cancelInKitchen(table, lines);
+    }
+    setBook((b) => updateBill(b, { items: next }, editedIndex));
   }
   // Saving and uploading follow from the state, and the server returns the stock.
   function voidBill(id: string, reason: string) {
@@ -737,11 +757,7 @@ function Register({ session }: { session: BranchSession }) {
             ) : (
               <Menu
                 items={items}
-                setItems={(next, editedIndex) => {
-                  if (!canChange(items, next, soldOut)) return;
-                  cancelInKitchen(table, cancelledLines(items, next));
-                  setBook((b) => updateBill(b, { items: next }, editedIndex));
-                }}
+                setItems={changeItems}
                 soldOut={soldOut}
                 toggleSold={(id) => {
                   if (!ready) return;
@@ -828,6 +844,15 @@ function Register({ session }: { session: BranchSession }) {
             )}
             confirm={() => setShopClosed(true)}
             close={() => setClosing(false)}
+          />
+        )}
+        {cancelling && (
+          <CancelReason
+            table={table}
+            lines={cancelling.lines}
+            paid={book.bills[table]?.paid}
+            confirm={(reason) => changeItems(cancelling.next, cancelling.editedIndex, reason)}
+            close={() => setCancelling(null)}
           />
         )}
         {history && (

@@ -3,6 +3,7 @@ import { test } from "node:test";
 import assert from "node:assert/strict";
 import {
   cancelledLines,
+  cancelledSale,
   voidedLines,
   keyFor,
   updateBill,
@@ -374,6 +375,23 @@ test("a day's totals and count leave out voided sales but still list them", () =
   assert.deepEqual(
     day.list.map((o) => o.id),
     ["#1", "#2"],
+  );
+});
+
+test("ordered dishes cancelled before payment are listed apart and never counted", () => {
+  const time = new Date(2026, 0, 5, 12).getTime();
+  const gone = cancelledSale("4", [line(0, 2), line(1, 1)], { ...why, time });
+  assert.equal(gone.total, 150);
+  assert.equal(gone.table, "4");
+  assert.equal(gone.billId, undefined);
+  const day = daySales(
+    [gone, sale("#1", 100), sale("#2", 50, { voided: why })],
+    new Date(2026, 0, 5, 20),
+  );
+  assert.equal(day.list.length, 3);
+  assert.deepEqual(
+    [day.count, day.total, day.voided, day.cancelled, day.cancelledTotal],
+    [1, 100, 1, 1, 150],
   );
 });
 

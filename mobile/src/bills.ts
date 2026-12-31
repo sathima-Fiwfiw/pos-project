@@ -80,6 +80,25 @@ export function cancelledLines(before: Line[], after: Line[]): Line[] {
     .filter((line) => line.qty);
 }
 
+const UNPAID = "ยังไม่ชำระ";
+export const unpaid = (order: Order) => order.method === UNPAID;
+
+/**
+ * Ordered dishes taken off a bill before it was paid, kept as a voided sale:
+ * everything that counts sales or stock already leaves those out. The amount
+ * is the menu price; the bill's discount stays with the bill.
+ */
+export const cancelledSale = (table: string, items: Line[], voided: Void): Order => ({
+  id: "#" + voided.time,
+  time: voided.time,
+  table,
+  items,
+  total: sum(items),
+  discount: 0,
+  method: UNPAID,
+  voided,
+});
+
 /** What the kitchen can stop making once a sale is voided. */
 export function voidedLines(orders: Order[], book: Book, id: string): Line[] {
   const order = orders.find((o) => o.id === id);
@@ -433,10 +452,13 @@ export function daySales(orders: Order[], now: Date) {
   const day = now.toDateString();
   const list = orders.filter((o) => new Date(o.time).toDateString() === day);
   const counted = list.filter((o) => !o.voided);
+  const cancelled = list.filter(unpaid);
   return {
     list,
     count: counted.length,
-    voided: list.length - counted.length,
+    voided: list.length - counted.length - cancelled.length,
+    cancelled: cancelled.length,
+    cancelledTotal: cancelled.reduce((total, o) => total + o.total, 0),
     total: counted.reduce((total, o) => total + o.total, 0),
   };
 }

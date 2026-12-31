@@ -1,6 +1,6 @@
 import { useState } from "react";
 import { ScrollView, TextInput, View } from "react-native";
-import { daySales, voidBlocked, type Book } from "./bills";
+import { daySales, unpaid, voidBlocked, type Book } from "./bills";
 import { Dialog, DialogTitle } from "./dialog";
 import { money, type Order } from "./model";
 import { radii, spacing, touch, typeSize } from "./theme/tokens";
@@ -42,6 +42,11 @@ export function SalesHistory({
           {today.count} บิล รวม {money(today.total)}
           {today.voided ? " · ยกเลิก " + today.voided : ""}
         </T>
+        {!!today.cancelled && (
+          <T color={c.danger}>
+            ยกเลิกก่อนจ่าย {today.cancelled} ครั้ง รวม {money(today.cancelledTotal)}
+          </T>
+        )}
         {!today.list.length && <T color={c.muted}>วันนี้ยังไม่มีบิล</T>}
         {today.list.map((order) => (
           <View
@@ -77,7 +82,7 @@ export function SalesHistory({
             </T>
             {order.voided ? (
               <T color={c.danger}>
-                ยกเลิกแล้ว: {order.voided.reason} ({order.voided.by})
+                {unpaid(order) ? "ยกเลิกก่อนจ่าย" : "ยกเลิกแล้ว"}: {order.voided.reason} ({order.voided.by})
               </T>
             ) : !canVoid ? null : voidBlocked(orders, book.bills, order) ? (
               <T size={typeSize.label} color={c.muted}>
