@@ -453,6 +453,8 @@ export function daySales(orders: Order[], now: Date) {
   const list = orders.filter((o) => new Date(o.time).toDateString() === day);
   const counted = list.filter((o) => !o.voided);
   const cancelled = list.filter(unpaid);
+  const methods = new Map<string, number>();
+  for (const o of counted) methods.set(o.method, (methods.get(o.method) ?? 0) + o.total);
   return {
     list,
     count: counted.length,
@@ -460,6 +462,8 @@ export function daySales(orders: Order[], now: Date) {
     cancelled: cancelled.length,
     cancelledTotal: cancelled.reduce((total, o) => total + o.total, 0),
     total: counted.reduce((total, o) => total + o.total, 0),
+    // What each way of paying brought in, largest first.
+    methods: [...methods].sort((a, b) => b[1] - a[1]),
   };
 }
 

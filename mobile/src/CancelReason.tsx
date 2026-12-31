@@ -7,6 +7,34 @@ import { Btn, T, regular, row, useTheme } from "./ui";
 
 const REASONS = ["ลูกค้าเปลี่ยนใจ", "คีย์ผิด", "ของหมด", "รอนาน"];
 
+export function ReasonInput({ value, set }: { value: string; set: (value: string) => void }) {
+  const c = useTheme();
+  return (
+    <TextInput
+      accessibilityLabel="เหตุผลที่ยกเลิก"
+      placeholder="เหตุผลที่ยกเลิก"
+      placeholderTextColor={c.muted}
+      value={value}
+      onChangeText={set}
+      maxLength={100}
+      autoFocus
+      style={{
+        flex: 1,
+        minWidth: 0,
+        minHeight: touch.minSize,
+        borderWidth: 1,
+        borderColor: c.line,
+        borderRadius: radii.lg,
+        paddingHorizontal: spacing.md,
+        backgroundColor: c.panel,
+        color: c.ink,
+        fontFamily: regular,
+        fontSize: typeSize.action,
+      }}
+    />
+  );
+}
+
 /** Asks why ordered dishes are taken off an unpaid bill. Nothing changes until a reason is given. */
 export function CancelReason({
   table,
@@ -62,28 +90,7 @@ export function CancelReason({
         </View>
         {typing && (
           <View style={[row, { gap: spacing.sm }]}>
-            <TextInput
-              accessibilityLabel="เหตุผลที่ยกเลิก"
-              placeholder="เหตุผลที่ยกเลิก"
-              placeholderTextColor={c.muted}
-              value={other}
-              onChangeText={setOther}
-              maxLength={100}
-              autoFocus
-              style={{
-                flex: 1,
-                minWidth: 0,
-                minHeight: touch.minSize,
-                borderWidth: 1,
-                borderColor: c.line,
-                borderRadius: radii.lg,
-                paddingHorizontal: spacing.md,
-                backgroundColor: c.panel,
-                color: c.ink,
-                fontFamily: regular,
-                fontSize: typeSize.action,
-              }}
-            />
+            <ReasonInput value={other} set={setOther} />
             <Btn active danger disabled={!other.trim()} on={() => confirm(other.trim())}>
               ยืนยัน
             </Btn>

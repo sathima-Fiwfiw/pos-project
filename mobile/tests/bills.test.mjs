@@ -378,6 +378,22 @@ test("a day's totals and count leave out voided sales but still list them", () =
   );
 });
 
+test("a day's takings are split by how they were paid, without voided sales", () => {
+  const day = daySales(
+    [
+      sale("#1", 100),
+      sale("#2", 300, { method: "QR PromptPay" }),
+      sale("#3", 50),
+      sale("#4", 999, { voided: why }),
+    ],
+    new Date(2026, 0, 5, 20),
+  );
+  assert.deepEqual(day.methods, [
+    ["QR PromptPay", 300],
+    ["เงินสด", 150],
+  ]);
+});
+
 test("ordered dishes cancelled before payment are listed apart and never counted", () => {
   const time = new Date(2026, 0, 5, 12).getTime();
   const gone = cancelledSale("4", [line(0, 2), line(1, 1)], { ...why, time });
