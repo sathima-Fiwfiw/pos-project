@@ -3,8 +3,10 @@ import assert from "node:assert/strict";
 import {
   CANCEL,
   MOVE,
+  agoText,
   allMade,
   applyNotices,
+  atTable,
   dishTotals,
   hasArrival,
   hasChange,
@@ -16,6 +18,7 @@ import {
   shortWith,
   strikeKey,
   strikeOthers,
+  ticketTables,
   waitLevel,
 } from "../src/kitchen-board.ts";
 
@@ -51,6 +54,20 @@ test("a ticket is all made once every line is struck off or cancelled", () => {
   assert.equal(allMade(ticket, ["a:0", "b:1"]), false);
   assert.equal(allMade({ ...ticket, cancelled: { 1: 1 } }, ["a:0"]), true);
   assert.equal(allMade({ ...ticket, cancelled: { 0: 1 } }, ["a:1"]), false);
+});
+
+test("tickets are looked up by table, joined ones under each of their tables", () => {
+  const tickets = ["10", "", "กลับบ้าน", "9+10", "4", "4"].map((table) => ({ table }));
+  assert.deepEqual(ticketTables(tickets), ["4", "9", "10", "กลับบ้าน", ""]);
+  assert.equal(tickets.filter((ticket) => atTable(ticket, "10")).length, 2);
+  assert.equal(tickets.filter((ticket) => atTable(ticket, "1")).length, 0);
+});
+
+test("how long ago a ticket was finished", () => {
+  const now = Date.parse("2026-01-05T12:00:00Z");
+  assert.equal(agoText("2026-01-05T12:00:05Z", now), "เมื่อกี้");
+  assert.equal(agoText("2026-01-05T11:01:00Z", now), " 59 นาทีที่แล้ว");
+  assert.equal(agoText("2026-01-05T09:30:00Z", now), " 2 ชม.ที่แล้ว");
 });
 
 test("strikes are dropped only once their ticket has left the server list", () => {

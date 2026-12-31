@@ -849,6 +849,7 @@ export function KitchenScreen() {
         {history && (
           <KitchenHistory
             tickets={finished}
+            now={now}
             busy={undoing}
             recall={(ticket, missing) => void recall(ticket, missing)}
             close={() => setHistory(false)}

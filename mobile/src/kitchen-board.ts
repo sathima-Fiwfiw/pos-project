@@ -120,6 +120,22 @@ export const leftOf = (ticket: Dishes, index: number, short: Short = {}) =>
       (ticket.cancelled?.[index] ?? 0),
   );
 
+/** The tables to look tickets up by. Joined tables are found under each of theirs. */
+export const ticketTables = (tickets: Pick<KitchenTicket, "table">[]) =>
+  [...new Set(tickets.flatMap((ticket) => ticket.table.split("+")))].sort(
+    // The ones with no table come last.
+    (a, b) => Number(!a) - Number(!b) || a.localeCompare(b, "th", { numeric: true }),
+  );
+export const atTable = (ticket: Pick<KitchenTicket, "table">, table: string) =>
+  ticket.table.split("+").includes(table);
+
+/** Follows on from a verb, as in "เสร็จเมื่อกี้". */
+export function agoText(time: string, now: number) {
+  const minutes = minutesSince(time, now);
+  if (minutes < 1) return "เมื่อกี้";
+  return minutes < 60 ? ` ${minutes} นาทีที่แล้ว` : ` ${Math.floor(minutes / 60)} ชม.ที่แล้ว`;
+}
+
 /** Whether nothing on a ticket is left to make: every line is struck off or cancelled. */
 export const allMade = (ticket: Dishes, struck: string[], short: Short = {}) =>
   ticket.items.every(
