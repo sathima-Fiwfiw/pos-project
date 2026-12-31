@@ -1,6 +1,13 @@
 import AsyncStorage from "@react-native-async-storage/async-storage";
 import { useEffect, useRef, useState, type ComponentRef } from "react";
-import { Pressable, ScrollView, Text, useWindowDimensions, View } from "react-native";
+import {
+  Pressable,
+  ScrollView,
+  Text,
+  useWindowDimensions,
+  View,
+  type ViewStyle,
+} from "react-native";
 import Animated, { cubicBezier, useReducedMotion } from "react-native-reanimated";
 import {
   Bell,
@@ -9,35 +16,50 @@ import {
   ChevronDown,
   ChevronUp,
   Clock,
+  History,
   Hourglass,
   LogOut,
   MessageSquareWarning,
   TriangleAlert,
   Undo2,
+  Volume2,
+  VolumeX,
   WifiOff,
 } from "lucide-react-native";
 import { API_BASE } from "./api";
 import { tableLabel, updateTicket, type KitchenItem, type KitchenTicket } from "./kitchen";
 import {
   dishTotals,
+  hasArrival,
   keepStruck,
   minutesSince,
-  packTickets,
+  placeTickets,
+  shortWith,
   strikeKey,
+  strikeOthers,
   waitLevel,
+  type Short,
 } from "./kitchen-board";
+import { KitchenHistory } from "./KitchenHistory";
 import { SignOutDialog } from "./Login";
 import { signOut } from "./session";
 import { colors, radii, shadows, spacing, touch, typeSize } from "./theme/tokens";
 import { bold, Btn, T, Theme, light, row, spread } from "./ui";
+import { useChime } from "./useChime";
 import { useTickets } from "./useTickets";
 
 const c = light;
-const GAP = spacing.md;
-const TICKET_MIN_WIDTH = 264;
+const GAP = spacing.xl;
+// Leaves room for the pins, which stick out above the paper.
+const ROW_GAP = 32;
+const PIN = 26;
+// Wide enough for text that is read from a step or two away.
+const TICKET_MIN_WIDTH = 312;
 // One long name must not push every other dish off the line of totals.
 const TOTAL_MAX_WIDTH = 240;
 const STRUCK_KEY = "pos.kitchen.struck";
+const SHORT_KEY = "pos.kitchen.short";
+const SOUND_KEY = "pos.kitchen.sound";
 // A finished ticket keeps its place this long after the last tap, so several
 // can be finished in a row without the buttons moving in between.
 const HOLD_MS = 1200;
@@ -47,41 +69,82 @@ const SETTLE_MS = 400;
 const ease = cubicBezier(0.23, 1, 0.32, 1);
 const sleep = (ms: number) => new Promise((resolve) => setTimeout(resolve, ms));
 
-// Each state has its own icon and wording, not only its own color.
+// Gradients are drawn in the browser; elsewhere the plain background colour shows.
+const drawn = (backgroundImage: string, backgroundSize?: string) =>
+  ({ backgroundImage, backgroundSize }) as ViewStyle;
+const sheet = (top: string, base: string): ViewStyle => ({
+  backgroundColor: base,
+  ...drawn(`linear-gradient(180deg, ${top}, ${base})`),
+});
+
+// Only a late ticket is on another paper, so it is the one that stands out.
+// The others differ by icon and wording.
+const yellow = sheet(colors.noteTop, colors.note);
 const waitLooks = {
-  new: { word: "ใหม่", Icon: Bell, fill: colors.navbar, ink: colors.textOnDark },
-  calm: { word: "รอ", Icon: Clock, fill: colors.borderLight, ink: colors.textPrimary },
-  slow: { word: "เริ่มนาน", Icon: Hourglass, fill: colors.primaryBorder, ink: colors.textStrong },
-  late: { word: "ช้าแล้ว", Icon: TriangleAlert, fill: colors.danger, ink: colors.textOnDark },
+  new: { paper: yellow, word: "ใหม่", Icon: Bell, time: colors.textPrimary },
+  calm: { paper: yellow, word: "รอ", Icon: Clock, time: colors.textPrimary },
+  slow: { paper: yellow, word: "เริ่มนาน", Icon: Hourglass, time: colors.primaryPressed },
+  late: {
+    paper: sheet(colors.noteLateTop, colors.noteLate),
+    word: "ช้าแล้ว",
+    Icon: TriangleAlert,
+    time: colors.noteUrgent,
+  },
 };
 const finishedLook = {
+  paper: sheet(colors.noteDoneTop, colors.noteDone),
   word: "เสร็จแล้ว",
   Icon: Check,
-  fill: colors.successSoft,
-  ink: colors.successText,
+  time: colors.textPrimary,
 };
+
+function Pin() {
+  return (
+    <View
+      style={[
+        {
+          position: "absolute",
+          top: -PIN / 2,
+          left: "50%",
+          marginLeft: -PIN / 2,
+          width: PIN,
+          height: PIN,
+          borderRadius: radii.pill,
+          backgroundColor: colors.pin,
+          pointerEvents: "none",
+        },
+        drawn(
+          `radial-gradient(circle at 35% 30%, ${colors.pinLight} 0 12%, ${colors.pin} 48%, ${colors.pinDark})`,
+        ),
+        shadows.pin,
+      ]}
+    />
+  );
+}
 
 function Dish({
   item,
+  short,
   struck,
   first,
   disabled,
   toggle,
 }: {
   item: KitchenItem;
+  /** How many are missing, when only part of the line has to be made again. */
+  short?: number;
   struck: boolean;
   first: boolean;
   disabled: boolean;
   toggle: () => void;
 }) {
-  const many = item.qty > 1 && !struck;
   const ink = struck ? c.muted : colors.textStrong;
   return (
     <Pressable
       accessibilityRole="button"
       accessibilityLabel={[
         struck ? "ทำแล้ว" : "ขีดออก",
-        item.qty,
+        short ? "ขาด " + short + " จาก " + item.qty : item.qty,
         item.name,
         item.detail,
         item.note && "หมายเหตุ " + item.note,
@@ -93,53 +156,62 @@ function Dish({
       style={({ pressed }) => ({
         minHeight: touch.minSize,
         paddingTop: spacing.sm,
-        paddingBottom: item.note ? 0 : spacing.sm,
+        paddingBottom: spacing.sm,
         gap: spacing.xs,
         borderTopWidth: first ? 0 : 1,
-        borderColor: c.divider,
-        backgroundColor: pressed ? c.tint : struck ? c.bg : c.panel,
+        borderColor: colors.noteLine,
+        backgroundColor: pressed ? colors.notePressed : "transparent",
       })}
     >
       <View style={{ flexDirection: "row", gap: spacing.sm, paddingHorizontal: spacing.sm }}>
         <View
           style={{
-            alignSelf: "flex-start",
-            minWidth: touch.minSize,
+            minWidth: 36,
             alignItems: "center",
-            paddingHorizontal: spacing.xs,
-            borderRadius: radii.sm,
-            // More than one is the easiest thing to miss, so it is the darkest.
-            backgroundColor: many ? colors.navbar : "transparent",
           }}
         >
-          <T b numeric struck={struck} size={typeSize.amount} color={many ? colors.textOnDark : ink}>
-            {item.qty}
+          <T b numeric struck={struck} size={typeSize.large} color={ink}>
+            {short ?? item.qty}
           </T>
         </View>
         <View style={{ flex: 1, minWidth: 0 }}>
-          <T b struck={struck} size={typeSize.screen} color={ink}>
+          <T b struck={struck} size={typeSize.amount} color={ink}>
             {item.name}
           </T>
+          {!!short && (
+            <T
+              b
+              numeric
+              struck={struck}
+              size={typeSize.screen}
+              color={struck ? ink : colors.noteUrgent}
+            >
+              ขาด {short} จาก {item.qty}
+            </T>
+          )}
           {!!item.detail && (
-            <T b struck={struck} size={typeSize.heading} color={struck ? c.muted : c.ink}>
+            <T b struck={struck} size={typeSize.screen} color={struck ? c.muted : c.ink}>
               {item.detail}
             </T>
           )}
         </View>
       </View>
       {!!item.note && (
-        // Marked like a highlighter pen; no waiting state uses this yellow.
+        // A white label in red pen; nothing else on the board is white.
         <View
           style={{
             flexDirection: "row",
+            alignItems: "center",
             gap: spacing.sm,
-            paddingHorizontal: spacing.md,
+            marginHorizontal: spacing.md,
+            paddingHorizontal: spacing.sm,
             paddingVertical: spacing.xs,
-            backgroundColor: struck ? "transparent" : colors.wonton,
+            borderRadius: spacing.xs,
+            backgroundColor: struck ? "transparent" : colors.surface,
           }}
         >
-          <MessageSquareWarning size={24} color={ink} />
-          <T b flex struck={struck} size={typeSize.title} color={ink}>
+          <MessageSquareWarning size={24} color={struck ? ink : colors.noteUrgent} />
+          <T b flex struck={struck} size={typeSize.screen} color={struck ? ink : colors.noteUrgent}>
             {item.note}
           </T>
         </View>
@@ -153,6 +225,7 @@ function Ticket({
   position,
   minutes,
   struck,
+  short,
   finished,
   width,
   x,
@@ -166,6 +239,7 @@ function Ticket({
   position: number;
   minutes: number;
   struck: string[];
+  short: Short;
   finished: boolean;
   width: number;
   x: number;
@@ -186,9 +260,7 @@ function Ticket({
   const table = tableLabel(ticket.table);
   const level = waitLevel(minutes);
   const look = finished ? finishedLook : waitLooks[level];
-  const allStruck = ticket.items.every((_, index) =>
-    struck.includes(strikeKey(ticket.id, index)),
-  );
+  const allStruck = ticket.items.every((_, index) => struck.includes(strikeKey(ticket.id, index)));
   // Only the ticket to finish next gets the loud button.
   const loud = !finished && (position === 1 || allStruck);
   return (
@@ -207,14 +279,9 @@ function Ticket({
     >
       <Animated.View
         style={[
-          {
-            overflow: "hidden",
-            borderRadius: radii.sm,
-            borderWidth: 1,
-            borderColor: c.line,
-            backgroundColor: c.panel,
-          },
-          shadows.card,
+          { borderRadius: 3, paddingTop: spacing.sm },
+          look.paper,
+          shadows.note,
           !reduce && {
             animationName: { from: { opacity: 0 }, to: { opacity: 1 } },
             animationDuration: 260,
@@ -226,28 +293,29 @@ function Ticket({
           style={[
             spread,
             {
-              minHeight: 64,
-              paddingHorizontal: spacing.md,
-              paddingVertical: spacing.xs,
-              backgroundColor: look.fill,
+              minHeight: 60,
+              paddingHorizontal: spacing.lg,
+              paddingTop: spacing.xs,
             },
           ]}
         >
-          <T b flex color={look.ink} size={table.length > 8 ? typeSize.screen : typeSize.large}>
+          <T
+            b
+            flex
+            color={colors.textStrong}
+            size={table.length > 8 ? typeSize.screen : typeSize.large}
+          >
             {table}
           </T>
-          <View style={{ alignItems: "flex-end" }}>
-            <View style={[row, { gap: spacing.xs }]}>
-              <look.Icon size={20} color={look.ink} />
-              <T b numeric color={look.ink} size={typeSize.title}>
-                {finished || level === "new" ? look.word : minutes + " นาที"}
-              </T>
-            </View>
-            {!finished && (
-              <T b numeric color={look.ink} size={typeSize.label}>
-                {level === "new" ? "" : look.word + " · "}คิว {position}
-              </T>
-            )}
+          <View
+            accessible
+            accessibilityLabel={look.word + " " + minutes + " นาที"}
+            style={[row, { gap: spacing.xs }]}
+          >
+            <look.Icon size={24} color={look.time} />
+            <T b numeric color={look.time} size={typeSize.screen}>
+              {finished || level === "new" ? look.word : minutes + " นาที"}
+            </T>
           </View>
         </View>
         <View style={{ opacity: finished ? 0.4 : 1 }}>
@@ -255,6 +323,7 @@ function Ticket({
             <Dish
               key={index}
               item={item}
+              short={short[strikeKey(ticket.id, index)]}
               first={!index}
               struck={struck.includes(strikeKey(ticket.id, index))}
               disabled={finished}
@@ -262,35 +331,54 @@ function Ticket({
             />
           ))}
         </View>
-        <Btn
-          active={loud}
-          label={"เสร็จแล้ว " + table}
-          disabled={finished}
-          on={settled(done)}
+        {/* The same size loud or not, so a change of queue moves no button. */}
+        <View
           style={{
-            minHeight: 56,
-            gap: spacing.sm,
-            borderRadius: 0,
-            borderWidth: 0,
-            borderTopWidth: loud ? 0 : 1,
+            marginTop: spacing.xs,
+            padding: spacing.sm,
+            borderTopWidth: 2,
             borderStyle: "dashed",
+            borderColor: loud ? "transparent" : colors.noteLine,
           }}
         >
-          <Check size={24} color={loud ? colors.surface : c.ink} />
-          <T b color={loud ? colors.surface : c.ink} size={typeSize.title}>
-            เสร็จแล้ว
-          </T>
-        </Btn>
+          <Btn
+            active={loud}
+            label={"เสร็จแล้ว " + table}
+            disabled={finished}
+            on={settled(done)}
+            style={{
+              minHeight: 56,
+              gap: spacing.sm,
+              borderWidth: 0,
+              borderRadius: radii.sm,
+              ...(!loud && { backgroundColor: "transparent" }),
+            }}
+          >
+            <Check size={24} color={loud ? colors.surface : c.ink} />
+            <T b color={loud ? colors.surface : c.ink} size={typeSize.title}>
+              เสร็จแล้ว
+            </T>
+          </Btn>
+        </View>
+        {/* Finished: the pin is pulled out. */}
+        {!finished && <Pin />}
       </Animated.View>
     </Animated.View>
   );
 }
 
 /** One line of what is left to make, so a batch can be cooked in one go. */
-function Totals({ tickets, struck }: { tickets: KitchenTicket[]; struck: string[] }) {
+function Totals({
+  tickets,
+  struck,
+  short,
+}: {
+  tickets: KitchenTicket[];
+  struck: string[];
+  short: Short;
+}) {
   const [open, setOpen] = useState(false);
-  const totals = dishTotals(tickets, struck);
-  const count = totals.reduce((sum, dish) => sum + dish.qty, 0);
+  const totals = dishTotals(tickets, struck, short);
   const Chevron = open ? ChevronUp : ChevronDown;
   return (
     <View
@@ -307,14 +395,9 @@ function Totals({ tickets, struck }: { tickets: KitchenTicket[]; struck: string[
         on={() => setOpen(!open)}
         style={{ alignSelf: "flex-start", paddingHorizontal: spacing.xs, paddingVertical: 0 }}
       >
-        <View>
-          <T b size={typeSize.action}>
-            ต้องทำทั้งหมด
-          </T>
-          <T b numeric color={c.muted} size={typeSize.label}>
-            {count} จาน · {totals.length} เมนู
-          </T>
-        </View>
+        <T b size={typeSize.heading}>
+          ต้องทำทั้งหมด
+        </T>
         <Chevron size={24} color={c.ink} />
       </Btn>
       {/* Closed, it shows only the dishes that fit whole on one line. */}
@@ -364,7 +447,8 @@ function Totals({ tickets, struck }: { tickets: KitchenTicket[]; struck: string[
 }
 
 export function KitchenScreen() {
-  const { tickets, offline, reload } = useTickets();
+  const { tickets, finished, offline, reload } = useTickets();
+  const [history, setHistory] = useState(false);
   const [now, setNow] = useState(() => Date.now());
   const [undoing, setUndoing] = useState(false);
   const [failed, setFailed] = useState(false);
@@ -374,6 +458,11 @@ export function KitchenScreen() {
   const [moving, setMoving] = useState(false);
   const taps = useRef(0);
   const [struck, setStruck] = useState<string[]>([]);
+  const [short, setShort] = useState<Short>({});
+  const { ready, play } = useChime();
+  const [sound, setSound] = useState(true);
+  // Every ticket seen since the screen opened; null until the first list.
+  const known = useRef<Set<string> | null>(null);
   // The hook replaces this first list once the server answers.
   const [unloaded] = useState(() => tickets);
   const { width: windowWidth, fontScale } = useWindowDimensions();
@@ -389,7 +478,19 @@ export function KitchenScreen() {
     AsyncStorage.getItem(STRUCK_KEY)
       .then((raw) => raw && setStruck(JSON.parse(raw) as string[]))
       .catch(() => undefined);
+    AsyncStorage.getItem(SHORT_KEY)
+      .then((raw) => raw && setShort(JSON.parse(raw) as Short))
+      .catch(() => undefined);
+    AsyncStorage.getItem(SOUND_KEY)
+      .then((raw) => setSound(raw !== "off"))
+      .catch(() => undefined);
   }, []);
+  useEffect(() => {
+    if (tickets === unloaded) return;
+    // One ring however many came in together.
+    if (sound && known.current && hasArrival(known.current, tickets)) play();
+    known.current = new Set([...(known.current ?? []), ...tickets.map((ticket) => ticket.id)]);
+  }, [tickets, unloaded, sound, play]);
 
   const shown = tickets
     .filter((ticket) => !ticket.doneAt || held.includes(ticket.id))
@@ -405,10 +506,10 @@ export function KitchenScreen() {
     Math.floor((inner + GAP) / (TICKET_MIN_WIDTH * Math.max(1, fontScale) + GAP)),
   );
   const ticketWidth = Math.floor((inner - GAP * (columns - 1)) / columns);
-  const { spots, height } = packTickets(
+  const { spots, height } = placeTickets(
     shown.map((ticket) => heights[ticket.id] ?? 0),
     columns,
-    GAP,
+    ROW_GAP,
   );
   // The latest one marked done can be taken back for a while.
   const lastDone = tickets
@@ -456,13 +557,35 @@ export function KitchenScreen() {
     }
   }
 
+  function toggleSound() {
+    // Still blocked by the browser: this tap is what lets it play.
+    const next = sound && !ready ? true : !sound;
+    setSound(next);
+    if (next) play();
+    AsyncStorage.setItem(SOUND_KEY, next ? "on" : "off").catch(() => undefined);
+  }
+
+  function saveStruck(next: string[]) {
+    setStruck(next);
+    AsyncStorage.setItem(STRUCK_KEY, JSON.stringify(next)).catch(() => undefined);
+  }
+
+  /** Puts a finished ticket back on the board with only the missing dishes to make. */
+  async function recall(ticket: KitchenTicket, missing: Record<number, number>) {
+    setHistory(false);
+    saveStruck(strikeOthers(struck, ticket, Object.keys(missing).map(Number)));
+    const next = shortWith(short, ticket, missing, [...tickets, ...finished]);
+    setShort(next);
+    AsyncStorage.setItem(SHORT_KEY, JSON.stringify(next)).catch(() => undefined);
+    await undo(ticket);
+  }
+
   function strike(ticket: KitchenTicket, index: number) {
     const key = strikeKey(ticket.id, index);
     const next = struck.includes(key)
       ? struck.filter((other) => other !== key)
       : [...keepStruck(struck, tickets), key];
-    setStruck(next);
-    AsyncStorage.setItem(STRUCK_KEY, JSON.stringify(next)).catch(() => undefined);
+    saveStruck(next);
   }
 
   function showNewest() {
@@ -472,7 +595,12 @@ export function KitchenScreen() {
 
   return (
     <Theme.Provider value={c}>
-      <View style={{ flex: 1, backgroundColor: c.bg }}>
+      <View
+        style={[
+          { flex: 1, backgroundColor: colors.board },
+          drawn(`radial-gradient(${colors.boardDot} 1px, transparent 1.5px)`, "14px 14px"),
+        ]}
+      >
         <View style={{ backgroundColor: c.panel, borderBottomWidth: 1, borderColor: c.line }}>
           <View
             style={[
@@ -496,16 +624,16 @@ export function KitchenScreen() {
                 <Btn
                   label={"ดูใบใหม่ " + fresh.length + " ใบ"}
                   on={showNewest}
-                  style={{ gap: spacing.xs, backgroundColor: colors.navbar }}
+                  style={{ gap: spacing.xs }}
                 >
-                  <Bell size={20} color={colors.textOnDark} />
-                  <T b numeric color={colors.textOnDark} size={typeSize.heading}>
+                  <Bell size={20} color={c.ink} />
+                  <T b numeric size={typeSize.heading}>
                     ใหม่ {fresh.length}
                   </T>
                 </Btn>
               )}
             </View>
-            <View style={[row, { gap: spacing.md }]}>
+            <View style={[row, { flexWrap: "wrap", flexShrink: 1, gap: spacing.md }]}>
               {lastDone && (
                 <Btn
                   label="ย้อนกลับใบล่าสุด"
@@ -520,6 +648,35 @@ export function KitchenScreen() {
                 </Btn>
               )}
               <Btn
+                label={!sound ? "เปิดเสียงเตือน" : ready ? "ปิดเสียงเตือน" : "แตะเพื่อเปิดเสียงเตือน"}
+                on={toggleSound}
+                active={sound && !ready}
+                style={{ minHeight: touch.primaryCtaHeight, gap: spacing.sm }}
+              >
+                {sound && ready ? (
+                  <Volume2 size={20} color={c.ink} />
+                ) : (
+                  <VolumeX size={20} color={sound ? colors.surface : c.muted} />
+                )}
+                <T
+                  b
+                  size={typeSize.action}
+                  color={!sound ? c.muted : ready ? c.ink : colors.surface}
+                >
+                  {!sound ? "ปิดเสียง" : ready ? "เสียง" : "แตะเปิดเสียง"}
+                </T>
+              </Btn>
+              <Btn
+                label="ประวัติบิลที่ทำเสร็จ"
+                on={() => setHistory(true)}
+                style={{ minHeight: touch.primaryCtaHeight, gap: spacing.sm }}
+              >
+                <History size={20} color={c.ink} />
+                <T b size={typeSize.action}>
+                  ประวัติ
+                </T>
+              </Btn>
+              <Btn
                 label="ออกจากระบบ"
                 on={() => setLeaving(true)}
                 style={{
@@ -532,9 +689,12 @@ export function KitchenScreen() {
               </Btn>
             </View>
           </View>
-          {!!waiting.length && <Totals tickets={waiting} struck={struck} />}
+          {!!waiting.length && <Totals tickets={waiting} struck={struck} short={short} />}
         </View>
-        <ScrollView ref={scroller} contentContainerStyle={{ flexGrow: 1, padding: GAP }}>
+        <ScrollView
+          ref={scroller}
+          contentContainerStyle={{ flexGrow: 1, padding: GAP, paddingTop: ROW_GAP }}
+        >
           {/* Measured inside the scroll area, so a scrollbar is already taken off. */}
           <View
             onLayout={(event) => setMeasured(event.nativeEvent.layout.width)}
@@ -563,9 +723,6 @@ export function KitchenScreen() {
                     <T b center size={typeSize.screen}>
                       ยังไม่มีรายการรอทำ
                     </T>
-                    <T center color={c.muted} size={typeSize.heading}>
-                      ออเดอร์ใหม่จะขึ้นที่นี่เอง
-                    </T>
                   </>
                 )}
               </View>
@@ -577,6 +734,7 @@ export function KitchenScreen() {
                 position={waiting.indexOf(ticket) + 1}
                 minutes={minutesSince(ticket.createdAt, now)}
                 struck={struck}
+                short={short}
                 finished={held.includes(ticket.id)}
                 width={ticketWidth}
                 x={spots[index].column * (ticketWidth + GAP)}
@@ -605,11 +763,17 @@ export function KitchenScreen() {
           >
             <WifiOff size={28} color={colors.textOnDark} />
             <T b flex color={colors.textOnDark} size={typeSize.title}>
-              {offline
-                ? "เชื่อมต่อไม่ได้ ใบสั่งอาจไม่ใช่ล่าสุด"
-                : "บันทึกไม่สำเร็จ ลองกดอีกครั้ง"}
+              {offline ? "เชื่อมต่อไม่ได้ ใบสั่งอาจไม่ใช่ล่าสุด" : "บันทึกไม่สำเร็จ ลองกดอีกครั้ง"}
             </T>
           </View>
+        )}
+        {history && (
+          <KitchenHistory
+            tickets={finished}
+            busy={undoing}
+            recall={(ticket, missing) => void recall(ticket, missing)}
+            close={() => setHistory(false)}
+          />
         )}
         {leaving && (
           <SignOutDialog confirm={() => void signOut(API_BASE)} close={() => setLeaving(false)} />

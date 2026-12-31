@@ -78,6 +78,21 @@ export const colors = {
   loginGlow: "#FFF4ED",
   loginCircle: "rgba(255,255,255,0.08)",
   loginRow: "rgba(255,255,255,0.12)",
+  // Kitchen board: paper notes pinned to a wall.
+  board: "#EADFCF",
+  boardDot: "rgba(120,82,40,0.13)",
+  noteTop: "#FFF6C4",
+  note: "#FFEC9E",
+  noteLateTop: "#FFDDD5",
+  noteLate: "#FFC4B8",
+  noteDoneTop: "#E6F8E8",
+  noteDone: "#CDEFD3",
+  noteLine: "rgba(92,62,20,0.24)",
+  notePressed: "rgba(92,62,20,0.10)",
+  noteUrgent: "#A81616",
+  pinLight: "#FF9D8C",
+  pin: "#DC2626",
+  pinDark: "#8F1414",
 } as const;
 export const radii = {
   sm: 8,
@@ -122,5 +137,10 @@ export const shadows = {
   card: { boxShadow: "0 2px 5px rgba(15,23,42,0.055)" },
   cardActive: { boxShadow: "0 2px 6px rgba(198,74,10,0.14)" },
   tactile: { boxShadow: "0 1px 2px rgba(15,23,42,0.08)" },
+  // Tight at the edge and deeper below, as if the paper lifts off the wall.
+  note: {
+    boxShadow: "0 1px 2px rgba(74,46,12,0.18), 0 14px 18px -10px rgba(74,46,12,0.45)",
+  },
+  pin: { boxShadow: "2px 6px 5px rgba(50,25,5,0.35)" },
   modal: { boxShadow: "0 16px 36px rgba(15,23,42,0.2)" },
 } as const;
