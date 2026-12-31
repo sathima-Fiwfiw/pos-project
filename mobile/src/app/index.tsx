@@ -7,7 +7,7 @@ import { SalesHistory } from "../SalesHistory";
 import { salesKey, allowed, toBranchSession } from "../access";
 import { Login, SignOutDialog } from "../Login";
 import { KitchenScreen } from "../KitchenScreen";
-import { flushKitchen, sendToKitchen } from "../kitchen";
+import { flushKitchen, sendToKitchen, tellCancelled, tellMoved } from "../kitchen";
 import { loadSession, onSessionChange, signOut, type StoredSession } from "../session";
 import type { BranchSession } from "../types/pos";
 import { useState, useEffect, useRef, useCallback } from "react";
@@ -17,6 +17,10 @@ import AsyncStorage from "@react-native-async-storage/async-storage";
 import { Utensils, Armchair, X, CheckCircle2 } from "lucide-react-native";
 import { Order, subtotal, type Line } from "../model";
 import {
+  cancelledLines,
+  orderedLines,
+  voidedLines,
+  keyFor,
   canChange,
   dueOf,
   mergeTables,
@@ -156,13 +160,13 @@ function Register({ session }: { session: BranchSession }) {
     const timer = setTimeout(() => setPaidNotice(null), 8000);
     return () => clearTimeout(timer);
   }, [paidNotice]);
-  // The table just sent to the kitchen, confirmed briefly on screen.
-  const [sentTable, setSentTable] = useState("");
+  // What the kitchen was just told, confirmed briefly on screen.
+  const [sentText, setSentText] = useState("");
   useEffect(() => {
-    if (!sentTable) return;
-    const timer = setTimeout(() => setSentTable(""), 3000);
+    if (!sentText) return;
+    const timer = setTimeout(() => setSentText(""), 3000);
     return () => clearTimeout(timer);
-  }, [sentTable]);
+  }, [sentText]);
   const { page, store: storeParam } = useLocalSearchParams<{
     page?: string;
     store?: string;
@@ -399,13 +403,33 @@ function Register({ session }: { session: BranchSession }) {
     sendToKitchen(table, items).catch(() => setError("ส่งรายการเข้าครัวไม่สำเร็จ"));
     setBook(markOrdered);
     // Stays on the menu; the notice says the order went through.
-    if (table !== "กลับบ้าน") setSentTable(table);
+    if (table !== "กลับบ้าน") setSentText("ส่งออเดอร์โต๊ะ " + table + " แล้ว");
+  }
+  function cancelInKitchen(from: string, lines: Line[]) {
+    if (!lines.length) return;
+    tellCancelled(from, lines).catch(() => setError("แจ้งครัวว่ายกเลิกไม่สำเร็จ กรุณาบอกครัวเอง"));
+    setSentText("แจ้งครัวว่ายกเลิกแล้ว");
+  }
+  function moveInKitchen(from: string, next: Book, to: string) {
+    const lines = orderedLines(book.bills[from]?.items ?? []);
+    // The bill is still where it was, so nothing moved.
+    if (!lines.length || next.bills[from]) return;
+    tellMoved(from, to, lines).catch(() => setError("แจ้งครัวว่าย้ายโต๊ะไม่สำเร็จ กรุณาบอกครัวเอง"));
+    setSentText("แจ้งครัวว่าย้ายโต๊ะแล้ว");
+  }
+  function chooseTable(t: string) {
+    // A takeaway bill goes along to the table.
+    const next = switchTable(book, t);
+    moveInKitchen(book.table, next, next.table);
+    setBook(next);
   }
   // Saving and uploading follow from the state, and the server returns the stock.
   function voidBill(id: string, reason: string) {
     if (!allowed(session, "pos.void")) return;
     const by = session.user.name;
     const next = voidSale(orders, book, id, { time: Date.now(), reason, by });
+    if (next.orders === orders) return;
+    cancelInKitchen(orders.find((o) => o.id === id)?.table ?? "", voidedLines(orders, book, id));
     setOrders(next.orders);
     setBook(next.book);
   }
@@ -693,12 +717,16 @@ function Register({ session }: { session: BranchSession }) {
                 }}
                 onTable={(t) => {
                   setJoinPayInit(null);
-                  setBook((b) => switchTable(b, t));
+                  chooseTable(t);
                   // Resume a pending review only when ordering led to the table picker.
                   go("menu", ordering);
                 }}
                 onUnmerge={(key) => setBook((b) => unmergeTables(b, key))}
-                onMove={(from, to) => setBook((b) => moveTable(b, from, to))}
+                onMove={(from, to) => {
+                  const next = moveTable(book, from, to);
+                  moveInKitchen(keyFor(book.bills, from), next, to);
+                  setBook(next);
+                }}
                 onMerge={(tables) => {
                   setJoinPayInit(null);
                   setBook((b) => mergeTables(b, tables));
@@ -709,13 +737,11 @@ function Register({ session }: { session: BranchSession }) {
             ) : (
               <Menu
                 items={items}
-                setItems={(next, editedIndex) =>
-                  setBook((b) =>
-                    canChange(b.bills[b.table]?.items ?? [], next, soldOut)
-                      ? updateBill(b, { items: next }, editedIndex)
-                      : b,
-                  )
-                }
+                setItems={(next, editedIndex) => {
+                  if (!canChange(items, next, soldOut)) return;
+                  cancelInKitchen(table, cancelledLines(items, next));
+                  setBook((b) => updateBill(b, { items: next }, editedIndex));
+                }}
                 soldOut={soldOut}
                 toggleSold={(id) => {
                   if (!ready) return;
@@ -746,7 +772,7 @@ function Register({ session }: { session: BranchSession }) {
                   setBook((b) => updateBill(b, { discount: n }))
                 }
                 table={table}
-                setTable={(t) => setBook((b) => switchTable(b, t))}
+                setTable={chooseTable}
                 choose={() => go("tables")}
                 join={() => {
                   go("tables");
@@ -819,7 +845,7 @@ function Register({ session }: { session: BranchSession }) {
             close={() => setSigningOut(false)}
           />
         )}
-        {!!sentTable && (
+        {!!sentText && (
           <View
             accessibilityRole="alert"
             style={{
@@ -847,7 +873,7 @@ function Register({ session }: { session: BranchSession }) {
             >
               <CheckCircle2 size={20} color={c.good} />
               <T b color={c.good}>
-                ส่งออเดอร์โต๊ะ {sentTable} แล้ว
+                {sentText}
               </T>
             </View>
           </View>

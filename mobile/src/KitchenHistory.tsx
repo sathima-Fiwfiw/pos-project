@@ -2,7 +2,7 @@ import { useState } from "react";
 import { ScrollView, View } from "react-native";
 import { Check, Square, SquareCheckBig, Undo2 } from "lucide-react-native";
 import { Dialog, DialogTitle } from "./dialog";
-import { tableLabel, type KitchenTicket } from "./kitchen";
+import { tableLabel, type BoardTicket } from "./kitchen";
 import { colors, radii, spacing, touch, typeSize } from "./theme/tokens";
 import { Btn, Qty, T, row, spread, useTheme } from "./ui";
 
@@ -18,9 +18,9 @@ export function KitchenHistory({
   recall,
   close,
 }: {
-  tickets: KitchenTicket[];
+  tickets: BoardTicket[];
   busy: boolean;
-  recall: (ticket: KitchenTicket, missing: Record<number, number>) => void;
+  recall: (ticket: BoardTicket, missing: Record<number, number>) => void;
   close: () => void;
 }) {
   const c = useTheme();
@@ -94,15 +94,18 @@ export function KitchenHistory({
               </View>
               {ticket.items.map((item, index) => {
                 const missing = lines[index] ?? 0;
+                const cancelled = ticket.cancelled?.[index] ?? 0;
+                const made = item.qty - cancelled;
                 const Box = missing ? SquareCheckBig : Square;
                 return (
                   <View key={index}>
                     <Btn
                       plain
                       selected={!!missing}
+                      disabled={!made}
                       label={[
-                        "ขาด",
-                        item.qty,
+                        made ? "ขาด" : "ยกเลิกแล้ว",
+                        made || item.qty,
                         item.name,
                         item.detail,
                         item.note && "หมายเหตุ " + item.note,
@@ -114,12 +117,17 @@ export function KitchenHistory({
                     >
                       <Box size={24} color={missing ? c.accent : c.muted} />
                       <T b numeric size={typeSize.heading}>
-                        {item.qty}
+                        {made || item.qty}
                       </T>
                       <View style={{ flex: 1, minWidth: 0 }}>
                         <T b size={typeSize.heading}>
                           {item.name}
                         </T>
+                        {!!cancelled && (
+                          <T b numeric size={typeSize.action} color={colors.noteUrgent}>
+                            ยกเลิก {cancelled}
+                          </T>
+                        )}
                         {!!item.detail && <T size={typeSize.action}>{item.detail}</T>}
                         {!!item.note && (
                           <T b size={typeSize.action} color={colors.noteUrgent}>
@@ -128,7 +136,7 @@ export function KitchenHistory({
                         )}
                       </View>
                     </Btn>
-                    {!!missing && item.qty > 1 && (
+                    {!!missing && made > 1 && (
                       <View
                         style={[row, { flexWrap: "wrap", padding: spacing.sm, gap: spacing.md }]}
                       >
@@ -137,16 +145,16 @@ export function KitchenHistory({
                         </T>
                         <Qty
                           value={missing}
-                          max={item.qty}
+                          max={made}
                           set={(qty) => setMissing(ticket.id, index, qty)}
                         />
                         <T numeric size={typeSize.action}>
-                          จาก {item.qty}
+                          จาก {made}
                         </T>
                         <Btn
-                          label={"ขาดทั้งหมด " + item.qty}
-                          selected={missing === item.qty}
-                          on={() => setMissing(ticket.id, index, item.qty)}
+                          label={"ขาดทั้งหมด " + made}
+                          selected={missing === made}
+                          on={() => setMissing(ticket.id, index, made)}
                         >
                           ทั้งหมด
                         </Btn>

@@ -13,19 +13,23 @@ function audio() {
   return shared;
 }
 
-let loaded: Promise<AudioBuffer> | undefined;
-const recording = () =>
-  (loaded ??= fetch(require("../assets/new-order.wav") as string)
+const files = {
+  order: require("../assets/new-order.wav") as string,
+  change: require("../assets/order-changed.wav") as string,
+};
+const loaded: Partial<Record<keyof typeof files, Promise<AudioBuffer>>> = {};
+const recording = (name: keyof typeof files) =>
+  (loaded[name] ??= fetch(files[name])
     .then((response) => response.arrayBuffer())
     .then((data) => audio().decodeAudioData(data))
     .catch((failure) => {
       // Tried again at the next order.
-      loaded = undefined;
+      delete loaded[name];
       throw failure;
     }));
 
 /**
- * The new-order sound. A browser stays silent until the page is touched, and
+ * The kitchen's sounds: a new order, or a change to one. A browser stays silent until the page is touched, and
  * may go silent again after the screen was locked; `ready` says which it is.
  */
 export function useChime() {
@@ -42,20 +46,21 @@ export function useChime() {
     document.addEventListener("click", wake, true);
     wake();
     // Fetched now, so a slow network does not delay the first ring.
-    recording().catch(() => undefined);
+    recording("order").catch(() => undefined);
+    recording("change").catch(() => undefined);
     return () => {
       context.removeEventListener("statechange", changed);
       document.removeEventListener("click", wake, true);
     };
   }, []);
-  const play = useCallback(() => {
+  const play = useCallback((name: keyof typeof files) => {
     if (waiting) return;
     waiting = true;
     const context = audio();
     // Resumed first, so the tap that turns the sound on is also heard.
     context
       .resume()
-      .then(recording)
+      .then(() => recording(name))
       .then((sound) => {
         const source = context.createBufferSource();
         source.buffer = sound;

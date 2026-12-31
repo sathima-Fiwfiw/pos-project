@@ -53,6 +53,46 @@ export const waitingLines = (items: Line[]) =>
     return qty ? [withSent(line, qty, 0)] : [];
   });
 
+/** Ordered lines with every unit counted as ordered. */
+export const orderedLines = (items: Line[]) =>
+  items.flatMap((line) => (line.sent ? [{ ...line, qty: line.sent }] : []));
+
+/**
+ * What the kitchen was asked for and is no longer wanted. The note is not
+ * compared: it can be edited after ordering without changing the dish.
+ */
+export function cancelledLines(before: Line[], after: Line[]): Line[] {
+  const dish = (line: Line) => [line.remoteId ?? line.productId, line.name, line.detail].join("|");
+  const left = [...orderedLines(after)];
+  // Lines with the same note are paired first, so the cancelled one keeps its own.
+  const take = (line: Line, qty: number, same: (other: Line) => boolean) => {
+    for (const [i, other] of left.entries()) {
+      if (!qty || dish(other) !== dish(line) || !same(other)) continue;
+      const used = Math.min(qty, other.qty);
+      left[i] = { ...other, qty: other.qty - used };
+      qty -= used;
+    }
+    return qty;
+  };
+  return orderedLines(before)
+    .map((line) => ({ ...line, qty: take(line, line.qty, (other) => other.note === line.note) }))
+    .map((line) => ({ ...line, qty: take(line, line.qty, () => true) }))
+    .filter((line) => line.qty);
+}
+
+/** What the kitchen can stop making once a sale is voided. */
+export function voidedLines(orders: Order[], book: Book, id: string): Line[] {
+  const order = orders.find((o) => o.id === id);
+  // Equal shares each list the whole bill, which stands while any other share does.
+  if (
+    !order ||
+    openShare(book.bills, id) !== undefined ||
+    orders.some((o) => o.id !== id && !o.voided && order.billId && o.billId === order.billId)
+  )
+    return [];
+  return order.items;
+}
+
 // Orders everything waiting on the current bill.
 export function markOrdered(book: Book): Book {
   const bill = book.bills[book.table];

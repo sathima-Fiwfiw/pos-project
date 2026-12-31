@@ -2,6 +2,8 @@
 import { test } from "node:test";
 import assert from "node:assert/strict";
 import {
+  cancelledLines,
+  voidedLines,
   keyFor,
   updateBill,
   switchTable,
@@ -546,4 +548,27 @@ test("shares of one bill keep one bill id, even after the first is voided", () =
   b = voidSale(orders, b, "#1", { time: 1, reason: "r", by: "b" }).book;
   share("#3");
   assert.deepEqual(orders.map((o) => o.billId), ["#1", "#1", "#1"]);
+});
+
+test("the kitchen hears only of ordered dishes that are no longer wanted", () => {
+  const sent = (l, n) => ({ ...l, sent: n });
+  const before = [sent(line(0, 3), 2), sent(line(1, 1, "เผ็ด"), 1), line(2, 4)];
+  const gone = (after) => cancelledLines(before, after).map((l) => [l.name, l.qty, l.note]);
+  assert.deepEqual(gone(before), []);
+  // Units never ordered are nobody's business.
+  assert.deepEqual(gone([sent(line(0, 2), 2), before[1]]), []);
+  assert.deepEqual(gone([sent(line(0, 1), 1), before[1], before[2]]), [["p0", 1, ""]]);
+  assert.deepEqual(gone([]), [["p0", 2, ""], ["p1", 1, "เผ็ด"]]);
+  // Typing a note is not a cancellation; another recipe is.
+  assert.deepEqual(gone([before[0], sent(line(1, 1, "ไม่เผ็ด"), 1), before[2]]), []);
+  assert.deepEqual(gone([before[0], { ...line(1, 1), detail: "พิเศษ" }]), [["p1", 1, "เผ็ด"]]);
+});
+
+test("voiding one equal share keeps the food; voiding the last one cancels it", () => {
+  const share = (id, voided) => ({ id, billId: "b", items: [line(0, 2)], share: "x", voided });
+  const empty = book("", {});
+  assert.deepEqual(voidedLines([share("1"), share("2")], empty, "1"), []);
+  assert.equal(voidedLines([share("1"), share("2", { reason: "x" })], empty, "1").length, 1);
+  const open = book("", { 4: { ...bill([line(0, 2)]), shares: ["1"] } });
+  assert.deepEqual(voidedLines([share("1")], open, "1"), []);
 });

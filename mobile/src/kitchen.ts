@@ -1,6 +1,7 @@
 import AsyncStorage from "@react-native-async-storage/async-storage";
 import { API_BASE } from "./api";
 import { waitingLines } from "./bills";
+import { CANCEL, MOVE, moveText } from "./kitchen-board";
 import type { Line } from "./model";
 import { authFetch } from "./session";
 
@@ -11,6 +12,14 @@ export type KitchenTicket = {
   items: KitchenItem[];
   createdAt: string;
   doneAt: string | null;
+};
+/** A ticket as the board shows it, with later cancellations and moves applied. */
+export type BoardTicket = KitchenTicket & {
+  /** Units cancelled per line. */
+  cancelled?: Record<number, number>;
+  movedFrom?: string;
+  /** The notices that changed it. */
+  notices?: string[];
 };
 
 export const tableLabel = (table: string) =>
@@ -49,9 +58,8 @@ export function flushKitchen() {
   });
 }
 
-/** Queues the lines not yet ordered, then tries to send them. */
-export async function sendToKitchen(table: string, lines: Line[]) {
-  const items = waitingLines(lines).map((line) => ({
+async function send(prefix: string, table: string, lines: Line[]) {
+  const items = lines.map((line) => ({
     remoteId: line.remoteId,
     name: line.name,
     qty: line.qty,
@@ -59,13 +67,22 @@ export async function sendToKitchen(table: string, lines: Line[]) {
     note: line.note,
   }));
   if (!items.length) return;
-  const id = Date.now() + "-" + Math.random().toString(36).slice(2, 10);
+  const id = prefix + Date.now() + "-" + Math.random().toString(36).slice(2, 10);
   await next(async () =>
     AsyncStorage.setItem(OUTBOX, JSON.stringify([...(await read()), { id, table, items }])),
   );
   // Offline is fine: the retry sends it later.
   await flushKitchen().catch(() => undefined);
 }
+
+/** Queues the lines not yet ordered, then tries to send them. */
+export const sendToKitchen = (table: string, lines: Line[]) => send("", table, waitingLines(lines));
+
+// Both travel as tickets, so they wait offline and arrive in order like any other,
+// and dishes the kitchen does not make are left out by the server.
+export const tellCancelled = (table: string, lines: Line[]) => send(CANCEL, table, lines);
+export const tellMoved = (from: string, to: string, lines: Line[]) =>
+  send(MOVE, moveText(from, to), lines);
 
 export async function fetchTickets(): Promise<KitchenTicket[]> {
   const response = await authFetch(URL, { headers: { "Cache-Control": "no-cache" } });

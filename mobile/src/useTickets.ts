@@ -1,7 +1,7 @@
 import AsyncStorage from "@react-native-async-storage/async-storage";
-import { useCallback, useEffect, useState } from "react";
+import { useCallback, useEffect, useMemo, useState } from "react";
 import { fetchTickets, flushKitchen, type KitchenTicket } from "./kitchen";
-import { keepFinished } from "./kitchen-board";
+import { applyNotices, keepFinished } from "./kitchen-board";
 
 const FINISHED_KEY = "pos.kitchen.finished";
 
@@ -10,7 +10,8 @@ const FINISHED_KEY = "pos.kitchen.finished";
  * Finished ones are kept on this tablet for a day.
  */
 export function useTickets() {
-  const [tickets, setTickets] = useState<KitchenTicket[]>([]);
+  // Null until the server first answers.
+  const [listed, setListed] = useState<KitchenTicket[] | null>(null);
   // Null until the saved list is read, so an empty one never overwrites it.
   const [finished, setFinished] = useState<KitchenTicket[] | null>(null);
   const [offline, setOffline] = useState(false);
@@ -19,7 +20,7 @@ export function useTickets() {
       flushKitchen()
         .then(fetchTickets)
         .then((next) => {
-          setTickets(next);
+          setListed(next);
           setFinished((saved) => {
             if (!saved) return saved;
             const kept = keepFinished(saved, next, Date.now());
@@ -42,5 +43,19 @@ export function useTickets() {
     if (finished)
       AsyncStorage.setItem(FINISHED_KEY, JSON.stringify(finished)).catch(() => undefined);
   }, [finished]);
-  return { tickets, finished: finished ?? [], offline, reload };
+  const board = useMemo(() => {
+    const ids = new Set(listed?.map((ticket) => ticket.id));
+    // Together, as a cancelled dish may be on a ticket finished meanwhile.
+    const all = applyNotices([
+      ...(listed ?? []),
+      ...(finished ?? []).filter((ticket) => !ids.has(ticket.id)),
+    ]);
+    return {
+      tickets: all.filter((ticket) => ids.has(ticket.id)),
+      finished: all
+        .filter((ticket) => ticket.doneAt)
+        .sort((a, b) => Date.parse(b.doneAt!) - Date.parse(a.doneAt!)),
+    };
+  }, [listed, finished]);
+  return { ...board, loaded: !!listed, offline, reload };
 }

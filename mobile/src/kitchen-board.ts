@@ -1,7 +1,77 @@
-import type { KitchenTicket } from "./kitchen";
+import type { BoardTicket, KitchenItem, KitchenTicket } from "./kitchen";
 
 // The kitchen screen's rules, without any drawing.
-type Dishes = Pick<KitchenTicket, "id" | "items">;
+type Dishes = Pick<BoardTicket, "id" | "items" | "cancelled">;
+
+// A notice is a ticket whose id says what it is. It is never finished: the board
+// applies it to the tickets it is about, for as long as the server lists them.
+export const CANCEL = "cancel-";
+export const MOVE = "move-";
+const ARROW = "→";
+export const moveText = (from: string, to: string) => from + ARROW + to;
+export const isNotice = (ticket: Pick<KitchenTicket, "id">) =>
+  ticket.id.startsWith(CANCEL) || ticket.id.startsWith(MOVE);
+
+const sameDish = (a: KitchenItem, b: KitchenItem) =>
+  a.name.trim() === b.name.trim() && a.detail === b.detail;
+
+/** Applies cancellations and table moves to the tickets they are about. */
+export function applyNotices(all: KitchenTicket[]): BoardTicket[] {
+  const time = (ticket: KitchenTicket) => Date.parse(ticket.createdAt);
+  const tickets: BoardTicket[] = all.filter((ticket) => !isNotice(ticket)).map((t) => ({ ...t }));
+  const newestFirst = [...tickets].sort((a, b) => time(b) - time(a));
+  for (const notice of all.filter(isNotice).sort((a, b) => time(a) - time(b))) {
+    const move = notice.id.startsWith(MOVE);
+    const [from, to] = move ? notice.table.split(ARROW) : [notice.table];
+    // Joined tables are "1+2", and either may have ordered before they were joined.
+    const tables = from.split("+");
+    const pool = notice.items.map((item) => ({ ...item }));
+    const mine = newestFirst.filter(
+      (ticket) =>
+        time(ticket) <= time(notice) && ticket.table.split("+").some((t) => tables.includes(t)),
+    );
+    const touched = new Set<BoardTicket>();
+    if (move) {
+      // Matched by dish too, so an earlier party's tickets keep their table.
+      for (const ticket of mine)
+        ticket.items.forEach((item, index) => {
+          let qty = item.qty - (ticket.cancelled?.[index] ?? 0);
+          for (const moved of pool) {
+            if (!qty || !moved.qty || !sameDish(moved, item)) continue;
+            const used = Math.min(qty, moved.qty);
+            moved.qty -= used;
+            qty -= used;
+            touched.add(ticket);
+          }
+        });
+      for (const ticket of touched) {
+        const stay = ticket.table.split("+").filter((t) => !tables.includes(t));
+        ticket.movedFrom = ticket.table;
+        ticket.table = [...stay, to].join("+");
+      }
+    } else {
+      // What was already finished by then cannot be stopped. The same note is tried first.
+      for (const exact of [true, false])
+        for (const ticket of mine) {
+          if (ticket.doneAt && Date.parse(ticket.doneAt) <= time(notice)) continue;
+          ticket.items.forEach((item, index) => {
+            for (const gone of pool) {
+              if (!gone.qty || !sameDish(gone, item) || (exact && gone.note !== item.note))
+                continue;
+              const before = ticket.cancelled?.[index] ?? 0;
+              const used = Math.min(gone.qty, item.qty - before);
+              if (!used) continue;
+              gone.qty -= used;
+              ticket.cancelled = { ...ticket.cancelled, [index]: before + used };
+              touched.add(ticket);
+            }
+          });
+        }
+    }
+    for (const ticket of touched) ticket.notices = [...(ticket.notices ?? []), notice.id];
+  }
+  return tickets;
+}
 
 export const minutesSince = (time: string, now: number) =>
   Math.max(0, Math.floor((now - Date.parse(time)) / 60000));
@@ -42,6 +112,14 @@ export const strikeOthers = (struck: string[], ticket: Dishes, missing: number[]
 /** How many of a line are missing, by strikeKey, where that is not all of it. */
 export type Short = Record<string, number>;
 
+/** Units of a line still to make. What is missing counts from what was not cancelled. */
+export const leftOf = (ticket: Dishes, index: number, short: Short = {}) =>
+  Math.max(
+    0,
+    (short[strikeKey(ticket.id, index)] ?? ticket.items[index].qty) -
+      (ticket.cancelled?.[index] ?? 0),
+  );
+
 /** Notes the missing amounts of a ticket taken back; ones for tickets long gone are dropped. */
 export function shortWith(
   short: Short,
@@ -55,9 +133,11 @@ export function shortWith(
   );
   return Object.fromEntries([
     ...others.map((key) => [key, short[key]] as const),
-    ...ticket.items.flatMap((item, index) =>
-      missing[index] < item.qty ? [[strikeKey(ticket.id, index), missing[index]] as const] : [],
-    ),
+    ...ticket.items.flatMap((item, index) => {
+      // Cancelled units are kept in, as leftOf takes them off again.
+      const qty = missing[index] + (ticket.cancelled?.[index] ?? 0);
+      return qty < item.qty ? [[strikeKey(ticket.id, index), qty] as const] : [];
+    }),
   ]);
 }
 
@@ -65,14 +145,19 @@ export function shortWith(
 export const hasArrival = (known: Set<string>, tickets: KitchenTicket[]) =>
   tickets.some((ticket) => !ticket.doneAt && !known.has(ticket.id));
 
+/** Whether something still being cooked was cancelled or moved since. */
+export const hasChange = (known: Set<string>, tickets: BoardTicket[]) =>
+  tickets.some((ticket) => !ticket.doneAt && ticket.notices?.some((id) => !known.has(id)));
+
 /** What is left to make per dish: struck-off lines are already cooked. */
 export function dishTotals(tickets: Dishes[], struck: string[], short: Short = {}) {
   const totals = new Map<string, number>();
   for (const ticket of tickets)
     ticket.items.forEach((item, index) => {
-      if (struck.includes(strikeKey(ticket.id, index))) return;
+      const left = leftOf(ticket, index, short);
+      if (!left || struck.includes(strikeKey(ticket.id, index))) return;
       const name = item.name.trim();
-      totals.set(name, (totals.get(name) ?? 0) + (short[strikeKey(ticket.id, index)] ?? item.qty));
+      totals.set(name, (totals.get(name) ?? 0) + left);
     });
   return [...totals].map(([name, qty]) => ({ name, qty })).sort((a, b) => b.qty - a.qty);
 }

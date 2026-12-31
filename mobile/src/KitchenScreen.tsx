@@ -10,6 +10,7 @@ import {
 } from "react-native";
 import Animated, { cubicBezier, useReducedMotion } from "react-native-reanimated";
 import {
+  ArrowRightLeft,
   Bell,
   Check,
   ChefHat,
@@ -27,11 +28,13 @@ import {
   WifiOff,
 } from "lucide-react-native";
 import { API_BASE } from "./api";
-import { tableLabel, updateTicket, type KitchenItem, type KitchenTicket } from "./kitchen";
+import { tableLabel, updateTicket, type BoardTicket, type KitchenItem } from "./kitchen";
 import {
   dishTotals,
   hasArrival,
+  hasChange,
   keepStruck,
+  leftOf,
   minutesSince,
   placeTickets,
   shortWith,
@@ -124,13 +127,18 @@ function Pin() {
 
 function Dish({
   item,
+  left,
   short,
-  struck,
+  cancelled,
+  struck: crossed,
   first,
   disabled,
   toggle,
 }: {
   item: KitchenItem;
+  /** How many are still to be made. */
+  left: number;
+  cancelled: number;
   /** How many are missing, when only part of the line has to be made again. */
   short?: number;
   struck: boolean;
@@ -138,20 +146,23 @@ function Dish({
   disabled: boolean;
   toggle: () => void;
 }) {
+  // Nothing left of it reads the same as cooked; the red line says why.
+  const struck = crossed || !left;
   const ink = struck ? c.muted : colors.textStrong;
   return (
     <Pressable
       accessibilityRole="button"
       accessibilityLabel={[
-        struck ? "ทำแล้ว" : "ขีดออก",
-        short ? "ขาด " + short + " จาก " + item.qty : item.qty,
+        !left ? "ยกเลิกแล้ว" : struck ? "ทำแล้ว" : "ขีดออก",
+        short ? "ขาด " + left + " จาก " + item.qty : left || item.qty,
         item.name,
+        !!cancelled && !!left && "ยกเลิก " + cancelled,
         item.detail,
         item.note && "หมายเหตุ " + item.note,
       ]
         .filter(Boolean)
         .join(" ")}
-      disabled={disabled}
+      disabled={disabled || !left}
       onPress={toggle}
       style={({ pressed }) => ({
         minHeight: touch.minSize,
@@ -171,14 +182,19 @@ function Dish({
           }}
         >
           <T b numeric struck={struck} size={typeSize.large} color={ink}>
-            {short ?? item.qty}
+            {left || item.qty}
           </T>
         </View>
         <View style={{ flex: 1, minWidth: 0 }}>
           <T b struck={struck} size={typeSize.amount} color={ink}>
             {item.name}
           </T>
-          {!!short && (
+          {!!cancelled && (
+            <T b numeric size={typeSize.screen} color={colors.noteUrgent}>
+              {left ? "ยกเลิก " + cancelled + " เหลือ " + left : "ยกเลิก ไม่ต้องทำ"}
+            </T>
+          )}
+          {!!short && !!left && (
             <T
               b
               numeric
@@ -186,7 +202,7 @@ function Dish({
               size={typeSize.screen}
               color={struck ? ink : colors.noteUrgent}
             >
-              ขาด {short} จาก {item.qty}
+              ขาด {left} จาก {item.qty}
             </T>
           )}
           {!!item.detail && (
@@ -235,7 +251,7 @@ function Ticket({
   strike,
   done,
 }: {
-  ticket: KitchenTicket;
+  ticket: BoardTicket;
   position: number;
   minutes: number;
   struck: string[];
@@ -260,7 +276,10 @@ function Ticket({
   const table = tableLabel(ticket.table);
   const level = waitLevel(minutes);
   const look = finished ? finishedLook : waitLooks[level];
-  const allStruck = ticket.items.every((_, index) => struck.includes(strikeKey(ticket.id, index)));
+  const allGone = ticket.items.every((_, index) => !leftOf(ticket, index, short));
+  const allStruck = ticket.items.every(
+    (_, index) => !leftOf(ticket, index, short) || struck.includes(strikeKey(ticket.id, index)),
+  );
   // Only the ticket to finish next gets the loud button.
   const loud = !finished && (position === 1 || allStruck);
   return (
@@ -318,11 +337,21 @@ function Ticket({
             </T>
           </View>
         </View>
+        {ticket.movedFrom !== undefined && (
+          <View style={[row, { paddingHorizontal: spacing.lg, paddingBottom: spacing.xs }]}>
+            <ArrowRightLeft size={24} color={colors.noteUrgent} />
+            <T b flex size={typeSize.screen} color={colors.noteUrgent}>
+              ย้ายจาก{tableLabel(ticket.movedFrom)}
+            </T>
+          </View>
+        )}
         <View style={{ opacity: finished ? 0.4 : 1 }}>
           {ticket.items.map((item, index) => (
             <Dish
               key={index}
               item={item}
+              left={leftOf(ticket, index, short)}
+              cancelled={ticket.cancelled?.[index] ?? 0}
               short={short[strikeKey(ticket.id, index)]}
               first={!index}
               struck={struck.includes(strikeKey(ticket.id, index))}
@@ -343,7 +372,7 @@ function Ticket({
         >
           <Btn
             active={loud}
-            label={"เสร็จแล้ว " + table}
+            label={(allGone ? "รับทราบ " : "เสร็จแล้ว ") + table}
             disabled={finished}
             on={settled(done)}
             style={{
@@ -356,7 +385,7 @@ function Ticket({
           >
             <Check size={24} color={loud ? colors.surface : c.ink} />
             <T b color={loud ? colors.surface : c.ink} size={typeSize.title}>
-              เสร็จแล้ว
+              {allGone ? "รับทราบ ยกเลิกทั้งใบ" : "เสร็จแล้ว"}
             </T>
           </Btn>
         </View>
@@ -373,7 +402,7 @@ function Totals({
   struck,
   short,
 }: {
-  tickets: KitchenTicket[];
+  tickets: BoardTicket[];
   struck: string[];
   short: Short;
 }) {
@@ -447,7 +476,7 @@ function Totals({
 }
 
 export function KitchenScreen() {
-  const { tickets, finished, offline, reload } = useTickets();
+  const { tickets, finished, loaded, offline, reload } = useTickets();
   const [history, setHistory] = useState(false);
   const [now, setNow] = useState(() => Date.now());
   const [undoing, setUndoing] = useState(false);
@@ -463,8 +492,6 @@ export function KitchenScreen() {
   const [sound, setSound] = useState(true);
   // Every ticket seen since the screen opened; null until the first list.
   const known = useRef<Set<string> | null>(null);
-  // The hook replaces this first list once the server answers.
-  const [unloaded] = useState(() => tickets);
   const { width: windowWidth, fontScale } = useWindowDimensions();
   const [measured, setMeasured] = useState(0);
   const [heights, setHeights] = useState<Record<string, number>>({});
@@ -486,17 +513,24 @@ export function KitchenScreen() {
       .catch(() => undefined);
   }, []);
   useEffect(() => {
-    if (tickets === unloaded) return;
-    // One ring however many came in together.
-    if (sound && known.current && hasArrival(known.current, tickets)) play();
-    known.current = new Set([...(known.current ?? []), ...tickets.map((ticket) => ticket.id)]);
-  }, [tickets, unloaded, sound, play]);
+    if (!loaded) return;
+    // One ring however many came in together. A change goes first: food is being
+    // made that nobody wants, while a new ticket shows on the board anyway.
+    if (sound && known.current) {
+      if (hasChange(known.current, tickets)) play("change");
+      else if (hasArrival(known.current, tickets)) play("order");
+    }
+    known.current = new Set([
+      ...(known.current ?? []),
+      ...tickets.flatMap((ticket) => [ticket.id, ...(ticket.notices ?? [])]),
+    ]);
+  }, [tickets, loaded, sound, play]);
 
   const shown = tickets
     .filter((ticket) => !ticket.doneAt || held.includes(ticket.id))
     .sort((a, b) => Date.parse(a.createdAt) - Date.parse(b.createdAt));
   const waiting = shown.filter((ticket) => !held.includes(ticket.id));
-  const level = (ticket: KitchenTicket) => waitLevel(minutesSince(ticket.createdAt, now));
+  const level = (ticket: BoardTicket) => waitLevel(minutesSince(ticket.createdAt, now));
   const late = waiting.filter((ticket) => level(ticket) === "late").length;
   const fresh = waiting.filter((ticket) => level(ticket) === "new");
 
@@ -522,7 +556,7 @@ export function KitchenScreen() {
     setTimeout(() => setMoving(false), MOVE_MS + 100);
   }
 
-  async function finish(ticket: KitchenTicket) {
+  async function finish(ticket: BoardTicket) {
     taps.current += 1;
     setHeld((ids) => [...ids, ticket.id]);
     try {
@@ -542,7 +576,7 @@ export function KitchenScreen() {
     }
   }
 
-  async function undo(ticket: KitchenTicket) {
+  async function undo(ticket: BoardTicket) {
     setUndoing(true);
     try {
       await updateTicket(ticket.id, { done: false });
@@ -561,7 +595,7 @@ export function KitchenScreen() {
     // Still blocked by the browser: this tap is what lets it play.
     const next = sound && !ready ? true : !sound;
     setSound(next);
-    if (next) play();
+    if (next) play("order");
     AsyncStorage.setItem(SOUND_KEY, next ? "on" : "off").catch(() => undefined);
   }
 
@@ -571,7 +605,7 @@ export function KitchenScreen() {
   }
 
   /** Puts a finished ticket back on the board with only the missing dishes to make. */
-  async function recall(ticket: KitchenTicket, missing: Record<number, number>) {
+  async function recall(ticket: BoardTicket, missing: Record<number, number>) {
     setHistory(false);
     saveStruck(strikeOthers(struck, ticket, Object.keys(missing).map(Number)));
     const next = shortWith(short, ticket, missing, [...tickets, ...finished]);
@@ -580,7 +614,7 @@ export function KitchenScreen() {
     await undo(ticket);
   }
 
-  function strike(ticket: KitchenTicket, index: number) {
+  function strike(ticket: BoardTicket, index: number) {
     const key = strikeKey(ticket.id, index);
     const next = struck.includes(key)
       ? struck.filter((other) => other !== key)
@@ -713,7 +747,7 @@ export function KitchenScreen() {
                   <T b center color={c.muted} size={typeSize.screen}>
                     ยังโหลดใบสั่งไม่ได้ กำลังลองใหม่…
                   </T>
-                ) : tickets === unloaded ? (
+                ) : !loaded ? (
                   <T center color={c.muted} size={typeSize.heading}>
                     กำลังโหลดรายการ…
                   </T>
