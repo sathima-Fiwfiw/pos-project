@@ -3,6 +3,7 @@ import assert from "node:assert/strict";
 import {
   CANCEL,
   MOVE,
+  allMade,
   applyNotices,
   dishTotals,
   hasArrival,
@@ -40,6 +41,16 @@ test("a dish struck off is no longer left to make, only on its own line", () => 
   ];
   const struck = [strikeKey("a", 1), strikeKey("b", 1)];
   assert.deepEqual(dishTotals(tickets, struck), [{ name: "เย็นตาโฟ", qty: 5 }]);
+});
+
+test("a ticket is all made once every line is struck off or cancelled", () => {
+  const ticket = { id: "a", items: [dish("x", 2), dish("y", 1)] };
+  assert.equal(allMade(ticket, []), false);
+  assert.equal(allMade(ticket, ["a:0"]), false);
+  assert.equal(allMade(ticket, ["a:0", "a:1"]), true);
+  assert.equal(allMade(ticket, ["a:0", "b:1"]), false);
+  assert.equal(allMade({ ...ticket, cancelled: { 1: 1 } }, ["a:0"]), true);
+  assert.equal(allMade({ ...ticket, cancelled: { 0: 1 } }, ["a:1"]), false);
 });
 
 test("strikes are dropped only once their ticket has left the server list", () => {

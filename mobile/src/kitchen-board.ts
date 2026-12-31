@@ -120,6 +120,12 @@ export const leftOf = (ticket: Dishes, index: number, short: Short = {}) =>
       (ticket.cancelled?.[index] ?? 0),
   );
 
+/** Whether nothing on a ticket is left to make: every line is struck off or cancelled. */
+export const allMade = (ticket: Dishes, struck: string[], short: Short = {}) =>
+  ticket.items.every(
+    (_, index) => !leftOf(ticket, index, short) || struck.includes(strikeKey(ticket.id, index)),
+  );
+
 /** Notes the missing amounts of a ticket taken back; ones for tickets long gone are dropped. */
 export function shortWith(
   short: Short,

@@ -1,5 +1,5 @@
 import AsyncStorage from "@react-native-async-storage/async-storage";
-import { useEffect, useRef, useState, type ComponentRef } from "react";
+import { useEffect, useEffectEvent, useRef, useState, type ComponentRef } from "react";
 import {
   Pressable,
   ScrollView,
@@ -30,6 +30,7 @@ import {
 import { API_BASE } from "./api";
 import { tableLabel, updateTicket, type BoardTicket, type KitchenItem } from "./kitchen";
 import {
+  allMade,
   dishTotals,
   hasArrival,
   hasChange,
@@ -66,6 +67,8 @@ const SOUND_KEY = "pos.kitchen.sound";
 // A finished ticket keeps its place this long after the last tap, so several
 // can be finished in a row without the buttons moving in between.
 const HOLD_MS = 1200;
+// Striking off the last dish finishes the ticket after this long, so a slip can be put right.
+const CLOSE_SECONDS = 3;
 const MOVE_MS = 200;
 // Taps this soon after a ticket moved were aimed at what was there before.
 const SETTLE_MS = 400;
@@ -277,9 +280,31 @@ function Ticket({
   const level = waitLevel(minutes);
   const look = finished ? finishedLook : waitLooks[level];
   const allGone = ticket.items.every((_, index) => !leftOf(ticket, index, short));
-  const allStruck = ticket.items.every(
-    (_, index) => !leftOf(ticket, index, short) || struck.includes(strikeKey(ticket.id, index)),
+  const allStruck = allMade(ticket, struck, short);
+  // Only a tap here starts the count. A cancellation or a move that comes in
+  // stops it, so the kitchen sees the change before the ticket goes.
+  const changes = ticket.notices?.length ?? 0;
+  const [count, setCount] = useState({ left: 0, changes: 0 });
+  const closing = count.left > 0 && count.changes === changes && allStruck && !finished;
+  const stop = () => setCount({ left: 0, changes });
+  const finish = () => {
+    stop();
+    done();
+  };
+  const tick = useEffectEvent(() =>
+    count.left > 1 ? setCount({ ...count, left: count.left - 1 }) : finish(),
   );
+  useEffect(() => {
+    if (!closing) return;
+    const timer = setInterval(() => tick(), 1000);
+    return () => clearInterval(timer);
+  }, [closing]);
+  function toggle(index: number) {
+    const key = strikeKey(ticket.id, index);
+    const last = !struck.includes(key) && allMade(ticket, [...struck, key], short);
+    setCount({ left: last ? CLOSE_SECONDS : 0, changes });
+    strike(index);
+  }
   // Only the ticket to finish next gets the loud button.
   const loud = !finished && (position === 1 || allStruck);
   return (
@@ -356,13 +381,15 @@ function Ticket({
               first={!index}
               struck={struck.includes(strikeKey(ticket.id, index))}
               disabled={finished}
-              toggle={settled(() => strike(index))}
+              toggle={settled(() => toggle(index))}
             />
           ))}
         </View>
         {/* The same size loud or not, so a change of queue moves no button. */}
         <View
           style={{
+            flexDirection: "row",
+            gap: spacing.sm,
             marginTop: spacing.xs,
             padding: spacing.sm,
             borderTopWidth: 2,
@@ -374,8 +401,9 @@ function Ticket({
             active={loud}
             label={(allGone ? "รับทราบ " : "เสร็จแล้ว ") + table}
             disabled={finished}
-            on={settled(done)}
+            on={settled(finish)}
             style={{
+              flex: 1,
               minHeight: 56,
               gap: spacing.sm,
               borderWidth: 0,
@@ -385,9 +413,24 @@ function Ticket({
           >
             <Check size={24} color={loud ? colors.surface : c.ink} />
             <T b color={loud ? colors.surface : c.ink} size={typeSize.title}>
-              {allGone ? "รับทราบ ยกเลิกทั้งใบ" : "เสร็จแล้ว"}
+              {allGone
+                ? "รับทราบ ยกเลิกทั้งใบ"
+                : closing
+                  ? "เสร็จแล้วใน " + count.left
+                  : "เสร็จแล้ว"}
             </T>
           </Btn>
+          {closing && (
+            <Btn
+              label={"ยังไม่เสร็จ " + table}
+              on={stop}
+              style={{ minHeight: 56, paddingHorizontal: spacing.md, borderRadius: radii.sm }}
+            >
+              <T b size={typeSize.heading}>
+                ยังไม่เสร็จ
+              </T>
+            </Btn>
+          )}
         </View>
         {/* Finished: the pin is pulled out. */}
         {!finished && <Pin />}
@@ -615,6 +658,8 @@ export function KitchenScreen() {
   }
 
   function strike(ticket: BoardTicket, index: number) {
+    // Tickets close by themselves; none may slide away under a busy finger.
+    taps.current += 1;
     const key = strikeKey(ticket.id, index);
     const next = struck.includes(key)
       ? struck.filter((other) => other !== key)
